@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include "srf_engine/tf/math.hpp"
+#include "srf_engine/math.hpp"
 #include "srf_engine/util/json.hpp"
 #include "srf_engine/util/yaml.hpp"
 
@@ -153,7 +153,7 @@ msgs::OccupancyGrid load_map(const std::string& yaml_path, const std::string& fr
   grid.info.width = static_cast<std::uint32_t>(pgm.width);
   grid.info.height = static_cast<std::uint32_t>(pgm.height);
   grid.info.origin.position = {origin[0], origin[1], 0.0};
-  grid.info.origin.orientation = tfmath::from_yaw(origin[2]);
+  grid.info.origin.orientation = math::from_yaw(origin[2]);
   grid.data.resize(static_cast<std::size_t>(pgm.width) * static_cast<std::size_t>(pgm.height), static_cast<std::int8_t>(-1));
   for (int y = 0; y < pgm.height; ++y) {
     for (int x = 0; x < pgm.width; ++x) {
@@ -206,7 +206,7 @@ std::string save_map(const msgs::OccupancyGrid& grid, const std::string& path_wi
            << "mode: trinary\n"
            << "resolution: " << std::setprecision(17) << info.resolution << "\n"
            << "origin: [" << info.origin.position.x << ", " << info.origin.position.y << ", "
-           << tfmath::yaw_of(info.origin.orientation) << "]\n"
+           << math::yaw_of(info.origin.orientation) << "]\n"
            << "negate: 0\n"
            << "occupied_thresh: " << occupied_thresh << "\n"
            << "free_thresh: " << free_thresh << "\n";

@@ -15,7 +15,7 @@
 #include "srf_map/map_io.hpp"
 #include "srf_map/nodes/map_marker.hpp"
 #include "srf_engine/qos.hpp"
-#include "srf_engine/tf/math.hpp"
+#include "srf_engine/math.hpp"
 
 #include "test_framework.hpp"
 
@@ -40,7 +40,7 @@ MapMarkers sample() {
   bin.name = "bin_can";
   bin.kind = "drop";
   bin.pose.position = {7.6, 2.9, 0.1};
-  bin.pose.orientation = srf_engine::tfmath::from_yaw(1.2);
+  bin.pose.orientation = srf_engine::math::from_yaw(1.2);
   bin.scale = {0.24, 0.24, 0.1};
   bin.properties = {{"category", "can"}, {"capacity", "5"}, {"note", "빨간 바구니, 안쪽"}};
   m.markers.push_back(bin);
@@ -58,7 +58,7 @@ MapMarkers sample() {
   shelf.kind = "info";
   shelf.shape = "box";
   shelf.pose.position = {10, 5, 1.0};
-  shelf.pose.orientation = srf_engine::tfmath::from_yaw(0.785398);
+  shelf.pose.orientation = srf_engine::math::from_yaw(0.785398);
   shelf.size = {1.0, 0.5, 0.4};
   m.zones.push_back(shelf);
   MapZone reach;
@@ -128,7 +128,7 @@ SRF_TEST(map_marker_yaml_round_trip) {
   CHECK_EQ(std::string("detector"), back.markers[0].owner);  // owner 는 properties 가 아니라 마커 속성이다
   CHECK(srf_map::marker_property(back.markers[0].properties, "owner") == std::nullopt);
   CHECK_NEAR(0.1, back.markers[0].pose.position.z, 1e-9);
-  CHECK_NEAR(1.2, srf_engine::tfmath::yaw_of(back.markers[0].pose.orientation), 1e-6);
+  CHECK_NEAR(1.2, srf_engine::math::yaw_of(back.markers[0].pose.orientation), 1e-6);
   CHECK_EQ(std::string("빨간 바구니, 안쪽"), srf_map::marker_property(back.markers[0].properties, "note").value_or(""));
   CHECK_EQ(std::string("box"), back.zones[2].shape);
   CHECK_NEAR(0.4, back.zones[2].size.z, 1e-9);
@@ -141,7 +141,7 @@ SRF_TEST(map_marker_yaml_round_trip) {
   CHECK_EQ(1u, hand.markers.size());
   CHECK_EQ(std::string("tester"), hand.markers[0].owner);
   CHECK_EQ(std::string("robot"), hand.zones[0].owner);
-  CHECK_NEAR(1.57, srf_engine::tfmath::yaw_of(hand.markers[0].pose.orientation), 1e-6);
+  CHECK_NEAR(1.57, srf_engine::math::yaw_of(hand.markers[0].pose.orientation), 1e-6);
   CHECK_EQ(3u, hand.zones[0].polygon.size());
   // 길 (path): 점 순서를 그대로 저장·읽고, 넓이가 없다
   srf_engine::msgs::MapMarkers route;

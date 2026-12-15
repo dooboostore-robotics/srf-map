@@ -1,0 +1,123 @@
+#include "srf_map_web_plugins.hpp"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "srf_engine/context.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/net/net_protocol.hpp"
+#include "srf_engine/qos.hpp"
+#include "srf_engine/util/json.hpp"
+#include "srf_viz/web/web_rpc.hpp"
+
+namespace srf_map::viz {
+
+MapWebPlugin::MapWebPlugin() : VizWebPlugin({"map", "Map", "/plugins/map.js"}) {}
+
+void MapWebPlugin::configure(srf_viz::web::VizWebHost& host) {
+  host.add_www(SRF_MAP_VIZ_WEB_WWW);
+  host.add_topic({"map", srf_engine::net::Kind::Grid, srf_engine::QOS_LATCHED});
+}
+
+MarkersWebPlugin::MarkersWebPlugin() : VizWebPlugin({"markers", "지도 마커 · 구역", "/plugins/markers.js"}) {}
+
+void MarkersWebPlugin::configure(srf_viz::web::VizWebHost& host) {
+  host.add_www(SRF_MAP_VIZ_WEB_WWW);
+  host.add_topic({"map_markers", srf_engine::net::Kind::MapMarkers, srf_engine::QOS_LATCHED});
+  srf_engine::Context& context = host.context();
+  // 지도 마커·구역 (map_marker 노드). JSON 모양은 map_markers 토픽과 같다.
+  host.rpc().add("markers/upsert", [&context](const srf_engine::Json& params, const srf_viz::web::WebRpc::Notify&) {
+    const auto pose_of = [](const srf_engine::Json& j) {
+      srf_engine::msgs::Pose pose;
+      pose.position = {j["position"]["x"].as_double(), j["position"]["y"].as_double(), j["position"]["z"].as_double()};
+      const srf_engine::Json& q = j["orientation"];
+      pose.orientation = q.is_object() ? srf_engine::msgs::Quaternion{q["x"].as_double(), q["y"].as_double(), q["z"].as_double(),
+                                                          q["w"].as_double(1.0)}
+                                       : srf_engine::msgs::Quaternion{0, 0, 0, 1};
+      return pose;
+    };
+    const auto vector_of = [](const srf_engine::Json& j) {
+      return srf_engine::msgs::Vector3{j["x"].as_double(), j["y"].as_double(), j["z"].as_double()};
+    };
+    const auto properties_of = [](const srf_engine::Json& j) {
+      std::vector<srf_engine::msgs::KeyValue> out;
+      if (j.is_object()) {
+        for (const auto& [key, value] : j.as_object()) {
+          out.push_back({key, value.is_string() ? value.as_string() : value.dump()});
+        }
+      }
+      return out;
+    };
+    srf_engine::msgs::MapMarkers request;
+    if (params["markers"].is_array()) {
+      for (const auto& j : params["markers"].as_array()) {
+        srf_engine::msgs::MapMarker m;
+        m.name = j["name"].as_string();
+        m.kind = j["kind"].as_string();
+        m.frame_id = j["frame_id"].as_string("map");
+        m.owner = j["owner"].as_string();
+        m.pose = pose_of(j["pose"]);
+        m.scale = vector_of(j["scale"]);
+        m.properties = properties_of(j["properties"]);
+        m.lifetime = j["lifetime"].as_double();
+        m.persistent = j["persistent"].as_bool(true);
+        if (!m.name.empty()) request.markers.push_back(std::move(m));
+      }
+    }
+    if (params["zones"].is_array()) {
+      for (const auto& j : params["zones"].as_array()) {
+        srf_engine::msgs::MapZone z;
+        z.name = j["name"].as_string();
+        z.kind = j["kind"].as_string();
+        z.frame_id = j["frame_id"].as_string("map");
+        z.owner = j["owner"].as_string();
+        z.shape = j["shape"].as_string("polygon");
+        if (j["polygon"].is_array()) {
+          for (const auto& p : j["polygon"].as_array()) z.polygon.push_back({p["x"].as_double(), p["y"].as_double(), 0.0});
+        }
+        z.min_z = j["min_z"].as_double();
+        z.max_z = j["max_z"].as_double();
+        if (j["pose"].is_object()) z.pose = pose_of(j["pose"]);
+        z.size = vector_of(j["size"]);
+        z.properties = properties_of(j["properties"]);
+        z.lifetime = j["lifetime"].as_double();
+        z.persistent = j["persistent"].as_bool(true);
+        if (!z.name.empty()) request.zones.push_back(std::move(z));
+      }
+    }
+    const auto response = context.services().call<srf_engine::msgs::MapMarkers, srf_engine::msgs::Bool>("map_marker/upsert", request);
+    srf_engine::Json result = srf_engine::Json::object();
+    result["ok"] = response.data;
+    return result;
+  });
+
+  host.rpc().add("markers/remove", [&context](const srf_engine::Json& params, const srf_viz::web::WebRpc::Notify&) {
+    std::string names;
+    for (const auto& name : params["names"].as_array()) {
+      names += name.as_string() + ",";
+    }
+    const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::Bool>("map_marker/remove", srf_engine::msgs::String{names});
+    srf_engine::Json result = srf_engine::Json::object();
+    result["ok"] = response.data;
+    return result;
+  });
+
+  host.rpc().add("markers/save", [&context](const srf_engine::Json& params, const srf_viz::web::WebRpc::Notify&) {
+    // 빈 경로 = 지금 지도의 markers.yaml (map_catalog가 불러온 지도)
+    const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::Bool>(
+        "map_marker/save", srf_engine::msgs::String{params["path"].as_string()});
+    srf_engine::Json result = srf_engine::Json::object();
+    result["ok"] = response.data;
+    return result;
+  });
+}
+
+void register_web_plugins(srf_viz::web::VizWebPluginRegistry& registry, const std::vector<std::string>& ids) {
+  for (const auto& id : ids) {
+    if (id == "map") registry.add(id, [] { return std::make_unique<MapWebPlugin>(); });
+    if (id == "markers") registry.add(id, [] { return std::make_unique<MarkersWebPlugin>(); });
+  }
+}
+
+}  // namespace srf_map::viz

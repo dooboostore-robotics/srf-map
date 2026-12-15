@@ -1,4 +1,4 @@
-#include "srf_map/nodes/map_marker.hpp"
+#include "srf_map/nodes/map_marker_node.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -383,7 +383,7 @@ void save_markers(const msgs::MapMarkers& markers, const std::string& path) {
 
 // ---- 노드 ----
 
-MapMarker::MapMarker(Context& context, std::string name, std::map<std::string, ParamValue> parameters)
+MapMarkerNode::MapMarkerNode(Context& context, std::string name, std::map<std::string, ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)),
       file_(declare_parameter<std::string>("file", std::string(""))),
       topic_name_(declare_parameter<std::string>("topic_name", std::string("map_markers"))),
@@ -476,16 +476,16 @@ MapMarker::MapMarker(Context& context, std::string name, std::map<std::string, P
   publish();
 }
 
-msgs::MapMarkers MapMarker::markers() const {
+msgs::MapMarkers MapMarkerNode::markers() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return markers_;
 }
 
-MapMarker::~MapMarker() {
+MapMarkerNode::~MapMarkerNode() {
   shutdown();  // 타이머·구독 콜백이 멤버를 만지기 전에 멈춘다
 }
 
-void MapMarker::upsert(const msgs::MapMarkers& incoming) {
+void MapMarkerNode::upsert(const msgs::MapMarkers& incoming) {
   const bool persistent =
       std::any_of(incoming.markers.begin(), incoming.markers.end(), [](const auto& m) { return m.persistent; }) ||
       std::any_of(incoming.zones.begin(), incoming.zones.end(), [](const auto& z) { return z.persistent; });
@@ -515,7 +515,7 @@ void MapMarker::upsert(const msgs::MapMarkers& incoming) {
   }
 }
 
-void MapMarker::autosave() {
+void MapMarkerNode::autosave() {
   if (!autosave_.value()) {
     return;
   }
@@ -537,7 +537,7 @@ void MapMarker::autosave() {
   }
 }
 
-bool MapMarker::remove(const std::vector<std::string>& names) {
+bool MapMarkerNode::remove(const std::vector<std::string>& names) {
   bool removed = false;
   bool persistent = false;
   {
@@ -558,7 +558,7 @@ bool MapMarker::remove(const std::vector<std::string>& names) {
   return removed;
 }
 
-void MapMarker::expire() {
+void MapMarkerNode::expire() {
   std::vector<std::string> names;
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -570,7 +570,7 @@ void MapMarker::expire() {
   if (!names.empty()) remove(names);
 }
 
-void MapMarker::publish() {
+void MapMarkerNode::publish() {
   msgs::MapMarkers copy;
   {
     std::lock_guard<std::mutex> lock(mutex_);

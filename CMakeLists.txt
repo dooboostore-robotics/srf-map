@@ -30,7 +30,7 @@ option(SRF_MAP_BUILD_TESTS "Build srf_map tests" ${_srf_map_tests_default})
 # Maps: nav2 map files (map_io: yaml + PGM) and the map_marker node (markers and zones, markers.yaml).
 add_library(srf_map STATIC
   src/map_io.cpp
-  src/nodes/map_marker.cpp
+  src/nodes/map_marker_node.cpp
 )
 add_library(srf_map::srf_map ALIAS srf_map)
 target_include_directories(srf_map PUBLIC
@@ -51,6 +51,10 @@ if(SRF_MAP_BUILD_TESTS)
   target_compile_options(srf_map_tests PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME srf_map_tests COMMAND srf_map_tests)
 endif()
+
+# Viewer plugin (optional): built only when srf_viz::web exists (srf-viz added before this library).
+# App viewers built elsewhere add viz/ themselves, like srf-nav's viz/.
+add_subdirectory(viz)
 
 install(TARGETS srf_map ARCHIVE DESTINATION lib)
 install(DIRECTORY include/ DESTINATION include)

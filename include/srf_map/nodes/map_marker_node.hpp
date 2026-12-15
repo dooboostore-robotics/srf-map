@@ -50,10 +50,10 @@ void save_markers(const srf_engine::msgs::MapMarkers& markers, const std::string
 std::string markers_to_yaml(const srf_engine::msgs::MapMarkers& markers);
 srf_engine::msgs::MapMarkers markers_from_yaml(const std::string& text);
 
-class MapMarker final : public srf_engine::Node {
+class MapMarkerNode final : public srf_engine::Node {
  public:
-  ~MapMarker() override;
-  explicit MapMarker(srf_engine::Context& context, std::string name = "map_marker",
+  ~MapMarkerNode() override;
+  explicit MapMarkerNode(srf_engine::Context& context, std::string name = "map_marker",
                         std::map<std::string, srf_engine::ParamValue> parameters = {});
 
   [[nodiscard]] srf_engine::msgs::MapMarkers markers() const;

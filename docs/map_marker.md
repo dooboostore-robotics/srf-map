@@ -160,8 +160,8 @@ zones:
 Creating the node:
 
 ```cpp
-#include "srf_map/nodes/map_marker.hpp"
-nodes.push_back(std::make_unique<srf_map::MapMarker>(context));   // name "map_marker"
+#include "srf_map/nodes/map_marker_node.hpp"
+nodes.push_back(std::make_unique<srf_map::MapMarkerNode>(context));   // name "map_marker"
 ```
 
 Posting a detection from another node as a 10-second temporary marker:
@@ -211,7 +211,7 @@ Directly on the node object in the same process: `marker_node.upsert(update)`, `
 
 ## Source locations
 
-- [`include/srf_map/nodes/map_marker.hpp`](../include/srf_map/nodes/map_marker.hpp)
-- [`src/nodes/map_marker.cpp`](../src/nodes/map_marker.cpp)
+- [`include/srf_map/nodes/map_marker_node.hpp`](../include/srf_map/nodes/map_marker_node.hpp)
+- [`src/nodes/map_marker_node.cpp`](../src/nodes/map_marker_node.cpp)
 - Messages: [`include/srf_engine/msgs.hpp`](https://github.com/dooboostore-robotics/srf-engine/blob/main/include/srf_engine/msgs.hpp) (`MapMarker`, `MapZone`, `MapMarkers`)
 - Tests: [`tests/test_map_marker.cpp`](../tests/test_map_marker.cpp)

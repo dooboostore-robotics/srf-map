@@ -9,7 +9,7 @@ Part of the [srf family](https://github.com/dooboostore-robotics/srf#the-srf-fam
 | Part | Header | Docs |
 |---|---|---|
 | map_io: `load_map` / `save_map` | [`srf_map/map_io.hpp`](include/srf_map/map_io.hpp) | [map_io](docs/map_io.md) |
-| map_marker node + marker / zone helpers (`zones_at`, `speed_limit_at`, `load_markers`, …) | [`srf_map/nodes/map_marker.hpp`](include/srf_map/nodes/map_marker.hpp) | [map_marker](docs/map_marker.md) |
+| map_marker node + marker / zone helpers (`zones_at`, `speed_limit_at`, `load_markers`, …) | [`srf_map/nodes/map_marker_node.hpp`](include/srf_map/nodes/map_marker_node.hpp) | [map_marker](docs/map_marker.md) |
 
 ## Build
 
@@ -29,6 +29,17 @@ In your project, after srf-engine:
 add_subdirectory(../srf-map srf_map)
 target_link_libraries(my_robot PRIVATE srf_map::srf_map)
 ```
+
+## Viewer plugin
+
+The web viewer panel for this node lives here in `viz/` (like srf-nav's), built only where srf-viz's `srf_viz::web` exists:
+
+| Viewer | Target | Register |
+|---|---|---|
+| Web | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"map"})` — the map display (`/plugins/map.js`, no panel): the `map` topic on the 2D and 3D views (hidden while `slam_status` is idle), and what `Fit` fits |
+| Web | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"markers"})` (`srf_map_web_plugins.hpp`) — the map markers · zones panel (`/plugins/markers.js`) and the `markers/upsert`·`remove`·`save` RPCs (`map_marker/*` services) |
+
+In an app viewer's CMake (after srf-viz): `add_subdirectory(<libs>/srf-map/viz ...)`, then link the target. The panel only calls the node's services, so the viewer does not need the library itself.
 
 ## License
 

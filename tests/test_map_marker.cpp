@@ -13,7 +13,7 @@
 #include "srf_engine/net/topic_codec.hpp"
 #include "srf_engine/node.hpp"
 #include "srf_map/map_io.hpp"
-#include "srf_map/nodes/map_marker.hpp"
+#include "srf_map/nodes/map_marker_node.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/math.hpp"
 
@@ -171,7 +171,7 @@ SRF_TEST(map_marker_node_upsert_remove_lifetime) {
   // latest/updates는 구독 콜백보다 오래 살아야 한다. client보다 먼저 선언한다.
   MapMarkers latest;
   int updates = 0;
-  srf_map::MapMarker server(context, "map_marker");
+  srf_map::MapMarkerNode server(context, "map_marker");
   srf_engine::Node client(context, "client");
   [[maybe_unused]] auto subscription =
       client.subscribe<MapMarkers>("map_markers", [&](const MapMarkers& m) { latest = m; ++updates; }, srf_engine::QOS_LATCHED);
@@ -230,7 +230,7 @@ SRF_TEST(map_marker_remote_peer_upsert_and_topic) {
   server_options.network.port = 0;
   server_options.network.announce = false;
   srf_engine::Context robot(server_options);
-  srf_map::MapMarker server(robot, "map_marker");
+  srf_map::MapMarkerNode server(robot, "map_marker");
   srf_engine::Context::Options client_options;
   client_options.network.name = "viz";
   client_options.network.servers = {"127.0.0.1:" + std::to_string(robot.peer_network()->port())};
@@ -257,7 +257,7 @@ SRF_TEST(map_marker_autosaves_into_current_map_file) {
   const fs::path directory = temp_dir("autosave");
   const std::string file = (directory / "facility" / "markers.yaml").string();
   srf_engine::Context context;
-  srf_map::MapMarker server(context, "map_marker");
+  srf_map::MapMarkerNode server(context, "map_marker");
   srf_engine::Node client(context, "client");
   CHECK((client.call_service<srf_engine::msgs::String, srf_engine::msgs::Bool>("map_marker/load", srf_engine::msgs::String{file}).data));
   server.upsert(sample());  // 지도(파일)를 불러온 뒤 넣으면 바로 그 파일에 쓴다

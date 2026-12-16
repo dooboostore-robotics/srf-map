@@ -150,7 +150,7 @@ zones:
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `file` | string | `""` | `markers.yaml` to read at startup (if present, read it and make it the current file) |
+| `file` | string | `""` | `markers.yaml` to read at startup (if present, read it and make it the current file) (read-only) |
 | `topic_name` | string | `"map_markers"` | Topic to publish on |
 | `frame_id` | string | `"map"` | `header.frame_id` of published messages |
 | `autosave` | bool | `true` | Write to the current file immediately when persistent entries change |

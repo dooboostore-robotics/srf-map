@@ -276,3 +276,34 @@ SRF_TEST(map_marker_autosaves_into_current_map_file) {
   CHECK(fs::last_write_time(file) == before);
   fs::remove_all(directory);
 }
+
+SRF_TEST(map_marker_autosave_is_live_and_file_is_read_only) {  // autosave 는 서비스로 바로 바뀌고, file 은 켤 때만 (읽기 전용)
+  namespace rcl = srf_engine::msgs::rcl_interfaces;
+  const fs::path directory = temp_dir("autosave_param");
+  const std::string file = (directory / "markers.yaml").string();
+  srf_engine::Context context;
+  srf_map::MapMarkerNode server(context, "map_marker");
+  srf_engine::Node client(context, "client");
+  CHECK((client.call_service<srf_engine::msgs::String, srf_engine::msgs::Bool>("map_marker/load", srf_engine::msgs::String{file}).data));
+  rcl::SetParametersRequest request;
+  rcl::Parameter p;
+  p.name = "autosave";
+  p.value.type = static_cast<std::uint8_t>(rcl::ParameterType::Bool);
+  p.value.bool_value = false;
+  request.parameters.push_back(p);
+  p = {};
+  p.name = "file";
+  p.value.type = static_cast<std::uint8_t>(rcl::ParameterType::String);
+  p.value.string_value = "other.yaml";
+  request.parameters.push_back(p);
+  const auto response = client.call_service<rcl::SetParametersRequest, rcl::SetParametersResponse>("map_marker/set_parameters", request);
+  CHECK_EQ(2U, response.results.size());
+  if (response.results.size() == 2) {
+    CHECK(response.results[0].successful);
+    CHECK(!response.results[1].successful);
+    CHECK(response.results[1].reason.find("읽기 전용") != std::string::npos);
+  }
+  server.upsert(sample());
+  CHECK(!fs::exists(file));  // autosave 를 껐으니 쓰지 않는다
+  fs::remove_all(directory);
+}

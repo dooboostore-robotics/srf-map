@@ -385,7 +385,7 @@ void save_markers(const msgs::MapMarkers& markers, const std::string& path) {
 
 MapMarkerNode::MapMarkerNode(Context& context, std::string name, std::map<std::string, ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)),
-      file_(declare_parameter<std::string>("file", std::string(""))),
+      file_(declare_parameter<std::string>("file", std::string(""), msgs::rcl_interfaces::ParameterDescriptor{.read_only = true})),  // 켤 때 읽는 파일 (그 뒤는 load 서비스)
       topic_name_(declare_parameter<std::string>("topic_name", std::string("map_markers"))),
       frame_id_(declare_parameter<std::string>("frame_id", std::string("map"))),
       autosave_(declare_parameter<bool>("autosave", true)) {

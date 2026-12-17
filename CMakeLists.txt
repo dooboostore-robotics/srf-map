@@ -25,18 +25,35 @@ if(NOT TARGET srf_engine::srf_engine)
   endif()
 endif()
 
+# srf_tf::srf_tf (map_catalog tracks the robot pose): from the parent project, or a srf-tf checkout next to this repo.
+if(NOT TARGET srf_tf::srf_tf)
+  set(SRF_TF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../srf-tf" CACHE PATH "srf-tf checkout (fetched from GitHub when missing)")
+  if(EXISTS "${SRF_TF_DIR}/CMakeLists.txt")
+    add_subdirectory(${SRF_TF_DIR} srf_tf_build)
+  else()
+    include(FetchContent)
+    FetchContent_Declare(srf_tf GIT_REPOSITORY https://github.com/dooboostore-robotics/srf-tf.git GIT_TAG main GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(srf_tf)
+  endif()
+endif()
+
 option(SRF_MAP_BUILD_TESTS "Build srf_map tests" ${_srf_map_tests_default})
 
-# Maps: nav2 map files (map_io: yaml + PGM) and the map_marker node (markers and zones, markers.yaml).
+# Maps: nav2 map files (map_io: yaml + PGM), the map_marker node (markers and zones, markers.yaml) and the map nodes
+# (map_server, map_saver, map_catalog) with the wire codecs of their services.
 add_library(srf_map STATIC
+  src/codecs.cpp
   src/map_io.cpp
   src/nodes/map_marker_node.cpp
+  src/nodes/map_server_node.cpp
+  src/nodes/map_saver_node.cpp
+  src/nodes/map_catalog_node.cpp
 )
 add_library(srf_map::srf_map ALIAS srf_map)
 target_include_directories(srf_map PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
-target_link_libraries(srf_map PUBLIC srf_engine::srf_engine)
+target_link_libraries(srf_map PUBLIC srf_engine::srf_engine srf_tf::srf_tf)
 target_compile_options(srf_map PRIVATE -Wall -Wextra -Wpedantic)
 
 if(SRF_MAP_BUILD_TESTS)
@@ -45,6 +62,8 @@ if(SRF_MAP_BUILD_TESTS)
   add_executable(srf_map_tests
     tests/test_map_io.cpp
     tests/test_map_marker.cpp
+    tests/test_map_nodes.cpp
+    tests/test_map_catalog_markers.cpp
     ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
   target_include_directories(srf_map_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests)
   target_link_libraries(srf_map_tests PRIVATE srf_map::srf_map)

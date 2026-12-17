@@ -4,12 +4,16 @@ English · [한국어](README_KO.md)
 
 > **Summary**: Maps for srf robots. **map_io** reads and writes the nav2 map file format (`map.yaml` + PGM) into `OccupancyGrid`; the **map_marker** node keeps named markers and zones (keepout, speed, …) on the map in one `MapMarkers` message, with add / update / delete services and a `markers.yaml` file.
 
-Part of the [srf family](https://github.com/dooboostore-robotics/srf#the-srf-family): one static library, `srf_map` (CMake target `srf_map::srf_map`), built on [srf-engine](https://github.com/dooboostore-robotics/srf-engine). Moved out of srf-engine (was `srf_engine/nodes/map/`, `srf_engine::nodes::`). The messages (`OccupancyGrid`, `MapMarker`, `MapZone`, `MapMarkers`) stay in srf-engine; node name, services, topics and file formats are unchanged. [srf-nav](https://github.com/dooboostore-robotics/srf-nav)'s map server, map saver, map catalog and costmap filters build on this library.
+Part of the [srf family](https://github.com/dooboostore-robotics/srf#the-srf-family): one static library, `srf_map` (CMake target `srf_map::srf_map`), built on [srf-engine](https://github.com/dooboostore-robotics/srf-engine) and [srf-tf](https://github.com/dooboostore-robotics/srf-tf). Moved out of srf-engine (was `srf_engine/nodes/map/`, `srf_engine::nodes::`). The messages (`OccupancyGrid`, `MapMarker`, `MapZone`, `MapMarkers`) stay in srf-engine; node name, services, topics and file formats are unchanged. [srf-nav](https://github.com/dooboostore-robotics/srf-nav)'s map server, map saver, map catalog and costmap filters build on this library.
 
 | Part | Header | Docs |
 |---|---|---|
 | map_io: `load_map` / `save_map` | [`srf_map/map_io.hpp`](include/srf_map/map_io.hpp) | [map_io](docs/map_io.md) |
 | map_marker node + marker / zone helpers (`zones_at`, `speed_limit_at`, `load_markers`, …) | [`srf_map/nodes/map_marker_node.hpp`](include/srf_map/nodes/map_marker_node.hpp) | [map_marker](docs/map_marker.md) |
+| `srf_map::MapServerNode` (`map_server`): Serves a yaml + PGM map on the latched `map` topic; `load_map` / `unload_map` services (nav2_map_server) | [`srf_map/nodes/map_server_node.hpp`](include/srf_map/nodes/map_server_node.hpp) | [map_server](docs/map_server.md) |
+| `srf_map::MapSaverNode` (`map_saver`): Saves the `map` topic as yaml + PGM via `save_map` | [`srf_map/nodes/map_saver_node.hpp`](include/srf_map/nodes/map_saver_node.hpp) | [map_saver](docs/map_saver.md) |
+| `srf_map::MapCatalogNode` (`map_catalog`): Maps by name: load / save / delete / unload, SLAM mode switch, start marker, persists and restores the last map and pose | [`srf_map/nodes/map_catalog_node.hpp`](include/srf_map/nodes/map_catalog_node.hpp) | [map_catalog](docs/map_catalog.md) |
+| Map service types `LoadMap` · `SaveMap` · `DeleteMap` and their wire codecs (`srf_map::register_codecs()`) | [`srf_map/map_srv.hpp`](include/srf_map/map_srv.hpp) · [`srf_map/codecs.hpp`](include/srf_map/codecs.hpp) | |
 
 ## Build
 

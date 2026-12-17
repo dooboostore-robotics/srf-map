@@ -1,8 +1,9 @@
+import { init as initSurface } from './map_surface.js';  // 3D 지도 (map_surface) 도 Map 플러그인이 같이 그린다
 // 지도 표시 (srf-map): map 토픽 (nav_msgs/OccupancyGrid) — 2D 는 이미지 (벽 어두움 · 빈 곳 밝음 · 모름 투명), 3D 는 점.
 // slam_status 가 오는데 mapping · localization 이 아니면 (idle) 래치된 옛 지도를 숨긴다. Fit 은 지도 전체를 맞춘다.
 // ---- srf-viz 코어 app.js 에서 옮긴 그리기 함수가 그대로 돌게, 코어의 전역 이름을 host 로 잇는다 ----
 let host = null;
-let context3d = null, camera3d = null, canvas3d = null;
+let context3d = null, camera3d = null, canvas3d = null, drawPoints3d = null;
 const topic = (name) => host.latest(name);
 const frameTransform = (...args) => host.frameTransform(...args);
 const yawOf = (...args) => host.yawOf(...args);
@@ -10,6 +11,7 @@ function bindHost(viewerHost) {
   host = viewerHost;
 }
 const in3d = (draw) => (ctx, info) => {
+  drawPoints3d = info.drawPoints;  // 코어가 주는 GPU 점 그리기 (없는 코어면 undefined → CPU)
   context3d = ctx;
   camera3d = info.camera;
   canvas3d = { clientWidth: info.width, clientHeight: info.height };
@@ -85,6 +87,18 @@ function draw3dMapPoints() {
   const syp = Math.sin(camera3d.pitch);
   const scaleBase = Math.min(width, height) * 0.95;
   const z = 0.012;
+  // 그래픽카드 (WebGL) 로 (못 쓰면 아래 CPU 길): 칸 점을 지도 원점 좌표로 한 번 만들어 둔다
+  if (!points.gpu) {
+    const n = points.xs.length, xyz = new Float32Array(n * 3), color = new Uint8Array(n * 4);
+    const rgba = [[75, 78, 88, 171], [185, 190, 200, 191], [248, 249, 252, 245]];
+    for (let i = 0; i < n; ++i) {
+      xyz[i * 3] = points.xs[i], xyz[i * 3 + 1] = points.ys[i], xyz[i * 3 + 2] = z;
+      color.set(rgba[points.cls[i]], i * 4);
+    }
+    points.gpu = { key: 'map', xyz, color, channels: 4, count: n, size: [60, 1, 3] };
+  }
+  points.gpu.frame = { x: gx, y: gy, z: frame.z || 0, yaw };
+  if (drawPoints3d?.(points.gpu)) return;
   const paths = [new Path2D(), new Path2D(), new Path2D()];
   const xs = points.xs;
   const ys = points.ys;
@@ -115,6 +129,7 @@ function draw3dMapPoints() {
 
 export function init(viewerHost) {
   bindHost(viewerHost);
+  initSurface(viewerHost);
   const visible = () => {
     const slam = host.latest('slam_status');
     if (!slam || typeof slam.data !== 'string') return true;  // SLAM 이 없는 구성: 받은 지도를 그대로

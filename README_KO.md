@@ -43,6 +43,10 @@ target_link_libraries(my_robot PRIVATE srf_map::srf_map)
 | 웹 | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"map"})` — 지도 표시(`/plugins/map.js`, 패널 없음): `map` 토픽을 2D · 3D 화면에 그린다 (`slam_status` 가 idle 이면 숨김). `Fit` 이 맞추는 범위. 3D 지도 (`/plugins/map_surface.js`): 3D 화면의 `Live 3D` (`map_surface`, 지금 쌓은 것) · `Loaded 3D` (불러온 지도: `map_surface_loaded` 가 비어 있지 않으면 그것, 아니면 `map_surface` 안에서 불러온 것으로 표시된 점) |
 | 웹 | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"markers"})` (`srf_map_web_plugins.hpp`) — 지도 마커 · 구역 패널(`/plugins/markers.js`)과 `markers/upsert`·`remove`·`save` RPC(`map_marker/*` 서비스) |
 
+로봇 여러 대를 한 뷰어에서 볼 때 (srf-viz [web.md](https://github.com/dooboostore-robotics/srf-viz/blob/main/docs/web.md#multiple-robots-2d-맵--3d-맵) 참고) `map` 플러그인이 2D · 3D 맵 화면에 **바닥 지도** 상자를 더한다: 모든 로봇에 지도 하나 — 로봇이 지금 쓰는 지도 (live) 또는 저장된 지도 (origin · id 가 같은 지도를 가진 로봇이 둘 이상이면 "공통" 으로 묶고, 아무도 안 불러왔으면 `map/image` 로 받아 온다) — 와 로봇마다 그 로봇이 쓰는 지도를 바닥으로 잡는 `기준` 버튼. `markers` 플러그인은 마커 · 구역을 로봇마다 들고 각자 것을 그린다.
+
+지도마다 **origin** 과 **id** (`map.id`, 토픽 `map_ids`) 가 있고, `get_map_file` / `put_map_file` 로 로봇끼리 복사할 수 있다 — [map_catalog](docs/map_catalog.md#map-ids-mapid).
+
 앱 뷰어 CMake에서 (srf-viz 다음에): `add_subdirectory(<libs>/srf-map/viz ...)` 하고 target을 링크한다. 패널은 node의 서비스만 부르므로 뷰어에 라이브러리 자체는 필요 없다.
 
 ## 라이선스

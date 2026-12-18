@@ -43,6 +43,10 @@ The web viewer panel for this node lives here in `viz/` (like srf-nav's), built 
 | Web | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"map"})` — the map display (`/plugins/map.js`, no panel): the `map` topic on the 2D and 3D views (hidden while `slam_status` is idle), and what `Fit` fits. The 3D map (`/plugins/map_surface.js`): `Live 3D` (`map_surface`, being accumulated) and `Loaded 3D` on the 3D view (`map_surface_loaded` if it is non-empty, otherwise the points marked as loaded inside `map_surface`) |
 | Web | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"markers"})` (`srf_map_web_plugins.hpp`) — the map markers · zones panel (`/plugins/markers.js`) and the `markers/upsert`·`remove`·`save` RPCs (`map_marker/*` services) |
 
+With several robots in one viewer (see [srf-viz](https://github.com/dooboostore-robotics/srf-viz/blob/main/docs/web.md#multiple-robots-2d-맵--3d-맵)) the `map` plugin adds the **floor map** box of the 2D / 3D map views: one map for all the robots — a robot's live map, or a stored map (grouped as "common" when robots share the same origin · id; fetched with `map/image` when nobody has it loaded) — and a `기준` button per robot to take the map it uses. The `markers` plugin keeps markers and zones per robot and draws each robot's own.
+
+Every map also has an **origin** and an **id** (`map.id`, topic `map_ids`) and can be copied between robots with `get_map_file` / `put_map_file` — see [map_catalog](docs/map_catalog.md#map-ids-mapid).
+
 In an app viewer's CMake (after srf-viz): `add_subdirectory(<libs>/srf-map/viz ...)`, then link the target. The panel only calls the node's services, so the viewer does not need the library itself.
 
 ## License

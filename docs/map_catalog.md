@@ -75,6 +75,7 @@ maps_directory/            (current working directory if empty)
 ├── office/
 │   ├── map.yaml
 │   ├── map.pgm
+│   ├── map.id             ← origin and id of this map (two lines); the id is renewed on every save / edit
 │   ├── surface.ply        ← the 3D map, written on save by map_saver and then overwritten at full density by cartographer's write_state
 │   ├── slam_state.bin     ← cartographer's visual landmarks (only with visual odometry)
 │   └── markers.yaml       ← read and written by map_marker
@@ -83,6 +84,14 @@ maps_directory/            (current working directory if empty)
 
 - **List**: every `list_period` seconds, collects and sorts the names of folders under `maps_directory` that contain `map.yaml`, and publishes them on `map_list` (one per line) only when the list changes.
 - **Naming rules**: must be non-empty, not `.` or `..`, and contain no `/` or `\`. If a request comes with a suffix such as `office/map.yaml` (load, delete) or `office/map` (save), the suffix is stripped and only the name is used.
+
+### Map ids (`map.id`)
+
+Every map folder has an **origin** and an **id** (16 hex digits each). A new map gets `origin = id`. A copy (`put_map_file`, or saving under a new name from another map) keeps the origin; saving or editing the map (`save_map`, `put_map_image`) renews the id. Two maps with the same origin and id are the same map — a viewer uses that to group robots that share a map. Published on `map_ids`; a map without `map.id` gets one on the next refresh.
+
+### Copying a map between robots
+
+Robots are not connected to each other; a gateway reads a file from one (`get_map_file {name, file, offset}` → `{ok, total, data}`, base64, 256 KiB per call) and writes it to the other (`put_map_file {name, file, offset, data, last}`; written to a `.tmp` file and renamed on `last`). Allowed files: `map.yaml`, `map.pgm`, `map.id`, `markers.yaml`, `surface.ply`, `slam_state.bin`.
 
 ### Per-service behavior
 
@@ -149,6 +158,7 @@ Saves write to a temporary file (`.tmp`) and rename it — if power is lost mid-
 | Out | value of `map_list_topic` (default `map_list`) | `std_msgs/String` | `QOS_LATCHED` | Map names (newline-separated) |
 | Out | value of `map_name_topic` (default `map_name`) | `std_msgs/String` | `QOS_LATCHED` | Current map name (`""` if none) |
 | Out | value of `map_status_topic` (default `map_status`) | `std_msgs/String` | `QOS_LATCHED` | Latest result |
+| Out | value of `map_ids_topic` (default `map_ids`) | `std_msgs/String` (JSON `{name: {origin, id}}`) | `QOS_LATCHED` | Origin and id of every map (see "Map ids") |
 | Out | `initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | `QOS_DEFAULT` | Start marker / restored pose |
 | In (with `state_file`) | `initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | `QOS_DEFAULT` | Pose recording |
 | In (with `state_file`) | `tf`, `tf_static` | `tf2_msgs/TFMessage` | `QOS_TF` / `QOS_TF_STATIC` | Pose tracking |
@@ -163,6 +173,7 @@ Saves write to a temporary file (`.tmp`) and rename it — if power is lost mid-
 | `<node_name>/unload_map` | `std_msgs/Empty` → `std_msgs/Empty` |
 | `<node_name>/set_slam_mode` | `std_msgs/String{mapping\|localization\|idle}` → `std_msgs/Bool` |
 | `<node_name>/get_map_image` · `<node_name>/put_map_image` | `std_msgs/String` (JSON) → `std_msgs/String` (JSON) |
+| `<node_name>/get_map_file` · `<node_name>/put_map_file` | `std_msgs/String` (JSON) → `std_msgs/String` (JSON): copy a map file in chunks (below) |
 
 ### Services (called)
 

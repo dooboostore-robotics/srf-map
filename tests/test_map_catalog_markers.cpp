@@ -11,6 +11,7 @@
 
 #include "srf_engine/cloud_io.hpp"
 #include "srf_engine/context.hpp"
+#include "srf_engine/util/base64.hpp"
 #include "srf_engine/util/json.hpp"
 #include "srf_map/map_srv.hpp"
 #include "srf_engine/net/topic_codec.hpp"
@@ -95,6 +96,119 @@ bool wait_until(F f, double seconds = 3.0) {
 }
 
 }  // namespace
+
+// 다른 로봇에서 지도를 가져올 때 쓰는 파일 조각 주고받기 (viz-web 의 map/copy): 쓴 조각이 그대로 돌아오고, 허용 안 된 이름은 막힌다
+SRF_TEST(map_catalog_copies_map_files_in_chunks) {
+  const fs::path directory = temp_dir("catalog_files");
+  srf_engine::Context context;
+  srf_engine::Node cartographer(context, "cartographer_node");
+  (void)cartographer.declare_parameter<std::string>("mode", std::string("idle"));
+  srf_map::MapCatalogNode catalog(context, "map_catalog", {{"maps_directory", directory.string()}, {"list_period", 10.0}});
+  srf_engine::Node client(context, "client");
+  const auto call = [&](const char* service, const srf_engine::Json& params) {
+    const auto reply = client.call_service<srf_engine::msgs::String, srf_engine::msgs::String>(service, srf_engine::msgs::String{params.dump()});
+    return srf_engine::Json::parse(reply.data).value_or(srf_engine::Json::object());
+  };
+  const std::string content = "hello-map-state";
+  const auto put = [&](const std::string& name, const std::string& file, std::size_t offset, const std::string& part, bool last) {
+    srf_engine::Json params = srf_engine::Json::object();
+    params["name"] = name;
+    params["file"] = file;
+    params["offset"] = static_cast<std::int64_t>(offset);
+    params["data"] = srf_engine::base64::encode(reinterpret_cast<const std::uint8_t*>(part.data()), part.size());
+    params["last"] = last;
+    return call("map_catalog/put_map_file", params);
+  };
+  CHECK(put("robot1-room", "slam_state.bin", 0, content.substr(0, 5), false)["ok"].as_bool());
+  CHECK(!put("robot1-room", "slam_state.bin", 0 + 9, "x", false)["ok"].as_bool());  // 순서가 어긋나면 거절
+  CHECK(put("robot1-room", "slam_state.bin", 5, content.substr(5), true)["ok"].as_bool());
+  srf_engine::Json get = srf_engine::Json::object();
+  get["name"] = "robot1-room";
+  get["file"] = "slam_state.bin";
+  get["offset"] = 0;
+  const auto back = call("map_catalog/get_map_file", get);
+  CHECK(back["ok"].as_bool());
+  CHECK_EQ(static_cast<std::int64_t>(content.size()), back["total"].as_int(0));
+  const auto bytes = srf_engine::base64::decode(back["data"].as_string());
+  CHECK(bytes.has_value());
+  CHECK_EQ(content, std::string(bytes->begin(), bytes->end()));
+  CHECK(!put("robot1-room", "../evil", 0, "x", true)["ok"].as_bool());
+  CHECK(!put("../evil", "map.pgm", 0, "x", true)["ok"].as_bool());
+}
+
+// 지도마다 id 두 개 (map.id: origin · id): 처음 보면 정해 두고 (옛 지도도, origin = id), 고치면 id 만 바뀌고 origin 은 그대로,
+// 복사하면 둘 다 따라가고, 이름을 바꿔 갈라져 나온 지도는 원본의 origin 을 잇는다
+SRF_TEST(map_catalog_gives_every_map_an_origin_and_an_id) {
+  const fs::path directory = temp_dir("catalog_ids");
+  srf_engine::msgs::OccupancyGrid grid;
+  grid.header = srf_engine::msgs::Header{0.0, "map"};
+  grid.info.resolution = 0.05;
+  grid.info.width = 4;
+  grid.info.height = 4;
+  grid.info.origin.orientation.w = 1.0;
+  grid.data.assign(16, 0);
+  srf_map::save_map(grid, (directory / "a" / "map").string());
+  srf_map::save_map(grid, (directory / "b" / "map").string());
+  srf_engine::Context context;
+  srf_engine::Node cartographer(context, "cartographer_node");
+  (void)cartographer.declare_parameter<std::string>("mode", std::string("idle"));
+  srf_map::MapCatalogNode catalog(context, "map_catalog", {{"maps_directory", directory.string()}, {"list_period", 10.0}});
+  srf_engine::Node client(context, "client");
+  const auto ids_of = [&](const char* name) {
+    std::ifstream in(directory / name / "map.id");
+    std::pair<std::string, std::string> ids;
+    in >> ids.first >> ids.second;
+    return ids;
+  };
+  const auto a = ids_of("a"), b = ids_of("b");
+  CHECK_EQ(16u, a.first.size());
+  CHECK_EQ(a.first, a.second);  // 만들어진 그대로: origin = id
+  CHECK(a.first != b.first);    // 지도마다 다르다
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  CHECK(ids_of("a") == a);  // 다시 봐도 그대로
+  const auto call = [&](const char* service, const srf_engine::Json& params) {
+    return srf_engine::Json::parse(client.call_service<srf_engine::msgs::String, srf_engine::msgs::String>(
+        service, srf_engine::msgs::String{params.dump()}).data).value_or(srf_engine::Json::object());
+  };
+  // 고치면 (지도 편집기의 yaml 저장) id 만 새로
+  std::ifstream yaml_in(directory / "a" / "map.yaml");
+  const std::string yaml((std::istreambuf_iterator<char>(yaml_in)), std::istreambuf_iterator<char>());
+  srf_engine::Json edit = srf_engine::Json::object();
+  edit["name"] = "a";
+  edit["pgm"] = "";
+  edit["total"] = 0;
+  edit["yaml"] = yaml;
+  call("map_catalog/put_map_image", edit);
+  const auto edited = ids_of("a");
+  CHECK_EQ(a.first, edited.first);   // origin 그대로
+  CHECK(a.second != edited.second);  // id 는 새로
+  // 이름을 바꿔 갈라져 나온 지도: origin 은 원본 것, id 는 새로
+  srf_engine::Json fork = srf_engine::Json::object();
+  fork["name"] = "a2";
+  fork["from"] = "a";
+  fork["pgm"] = "";
+  fork["total"] = 0;
+  fork["yaml"] = yaml;
+  call("map_catalog/put_map_image", fork);
+  const auto forked = ids_of("a2");
+  CHECK_EQ(a.first, forked.first);
+  CHECK(forked.second != edited.second);
+  // 복사 (map.id 도 파일로 옮긴다) 하면 둘 다 그대로
+  srf_engine::Json get = srf_engine::Json::object();
+  get["name"] = "b";
+  get["file"] = "map.id";
+  get["offset"] = 0;
+  const auto reply = call("map_catalog/get_map_file", get);
+  CHECK(reply["ok"].as_bool());
+  srf_engine::Json put = srf_engine::Json::object();
+  put["name"] = "b-copy";
+  put["file"] = "map.id";
+  put["offset"] = 0;
+  put["data"] = reply["data"];
+  put["last"] = true;
+  call("map_catalog/put_map_file", put);
+  CHECK(ids_of("b-copy") == b);
+}
 
 SRF_TEST(map_marker_follows_map_catalog) {
   const fs::path directory = temp_dir("catalog");

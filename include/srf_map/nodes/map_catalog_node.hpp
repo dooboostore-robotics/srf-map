@@ -33,6 +33,8 @@ namespace srf_map {
 //   CartographerNode의 mode 파라미터를 표준 set_parameters 서비스로 바꾼다.
 // - map_list (String, latch): maps_directory 아래 지도 이름들 (한 줄에 하나)
 // - map_name (String, latch): 지금 불러온 지도 이름. 없으면 빈 문자열
+// - map_ids (String JSON, latch): {"지도이름": {"origin": "...", "id": "..."}} — 폴더의 map.id.
+//   origin = 만들 때 정하고 안 바뀐다 (복사 · 편집해도 같은 계보), id = 저장 · 편집할 때마다 새로 쓴다. 복사하면 둘 다 따라간다
 // - map_status (String, latch): 마지막 결과
 // - 지도 마커(map_marker 노드)와 묶는다: 불러오면 <지도 폴더>/markers.yaml을 load, 저장하면 save,
 //   내리거나 지우면 clear. 파라미터 map_marker(기본 "map_marker", 빈 문자열이면 묶지 않음).
@@ -43,6 +45,13 @@ namespace srf_map {
 //   켤 때 (restore): startup_map(강제) > 파일의 map > default_map 을 불러오고,
 //     restore=map_and_pose 면 파일의 위치를 initialpose 로 (σ 10 cm · 5°, 꺼진 동안 밀렸을 수 있다),
 //     restore=map 이면 지도의 출발 마커로 (시뮬레이터: 켤 때마다 로봇이 출발점에 다시 놓인다), off 면 안 불러온다.
+// 지도 폴더의 map.id: origin (처음 정한 뒤 안 바뀐다) · id (고칠 때마다 새로)
+struct MapIds {
+  std::string origin;
+  std::string id;
+  bool operator==(const MapIds&) const = default;
+};
+
 class MapCatalogNode final : public srf_engine::Node {
  public:
   explicit MapCatalogNode(srf_engine::Context& context, std::string name = "map_catalog",
@@ -64,6 +73,9 @@ class MapCatalogNode final : public srf_engine::Node {
   srf_engine::msgs::Empty on_unload(const srf_engine::msgs::Empty& request);
   srf_engine::msgs::String on_get_image(const srf_engine::msgs::String& request);
   srf_engine::msgs::String on_put_image(const srf_engine::msgs::String& request);
+  // 지도 폴더의 파일 하나를 조각으로 주고받는다 (다른 로봇에서 지도를 가져올 때 — viz-web 의 map/copy 가 부른다)
+  srf_engine::msgs::String on_get_file(const srf_engine::msgs::String& request);
+  srf_engine::msgs::String on_put_file(const srf_engine::msgs::String& request);
   std::mutex image_mutex_;
   std::string image_name_, image_bytes_;  // put_map_image 가 조각을 모으는 중인 것
   srf_engine::msgs::Bool on_set_slam_mode(const srf_engine::msgs::String& request);
@@ -85,6 +97,7 @@ class MapCatalogNode final : public srf_engine::Node {
   srf_engine::Parameter<std::string> map_saver_;
   srf_engine::Parameter<std::string> map_list_topic_;
   srf_engine::Parameter<std::string> map_name_topic_;
+  srf_engine::Parameter<std::string> map_ids_topic_;  // {"지도이름": "id", ...} — 지도마다 유일한 id (같은 id = 같은 지도)
   srf_engine::Parameter<std::string> map_status_topic_;
   srf_engine::Parameter<std::string> cartographer_node_;
   srf_engine::Parameter<std::string> map_marker_;
@@ -127,6 +140,7 @@ class MapCatalogNode final : public srf_engine::Node {
   mutable std::mutex mutex_;
   std::string loaded_name_;
   std::vector<std::string> names_;
+  std::map<std::string, MapIds> ids_;  // 지도 이름 → map.id (origin · id)
   std::string status_ = "no map loaded";
 };
 

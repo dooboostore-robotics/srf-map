@@ -67,6 +67,6 @@ function draw3d(ctx, info, part) {
 export function init(viewerHost) {
   host = viewerHost;
   // 둘을 따로 켜고 끈다 (불러온 지도 위에서 지금 보는 것이 겹쳐 안 보일 때) — 화면 위 단추줄 (tool) 에도 둔다
-  host.addOverlay({ key: 'map_surface', label: 'Map surface — live (지금 쌓은 것)', tool: 'Live 3D', color: '#d78c3c', order: 20, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 0) });
-  host.addOverlay({ key: 'map_surface_loaded', label: 'Map surface — loaded (불러온 지도)', tool: 'Loaded 3D', color: '#8c8c8c', order: 19, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 1) });
+  host.addOverlay({ key: 'map_surface', label: 'Map surface — live (지금 쌓은 것)', tool: 'Live 3D', color: '#d78c3c', order: 20, mapLayer: true, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 0) });
+  host.addOverlay({ key: 'map_surface_loaded', label: 'Map surface — loaded (불러온 지도)', tool: 'Loaded 3D', color: '#8c8c8c', order: 19, mapLayer: true, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 1) });
 }

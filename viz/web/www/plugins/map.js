@@ -65,8 +65,8 @@ function mapPointCache(grid) {
 
 // 3D 맵: 모르는 곳=어두운 회색, 빈 곳=밝은 회색, 벽=흰색 점 (Qt Viz와 동일)
 
-function draw3dMapPoints() {
-  const grid = topic('map');
+function draw3dMapPoints(given) {
+  const grid = given || topic('map');
   if (!grid || !grid.width || !grid.height) return;
   const frame = frameTransform(grid.header.frame);
   if (!frame) return;
@@ -137,6 +137,7 @@ export function init(viewerHost) {
   };
   host.addOverlay({
     key: 'map',
+    mapLayer: true,  // 여러 로봇 화면: 오른쪽 아래에서 고른 지도 출처 로봇만 그린다
     label: 'Map',
     color: 'linear-gradient(90deg, #1d2430 50%, #a9b4c6 50%)',  // 벽 · 빈 곳
     order: 10,
@@ -150,4 +151,201 @@ export function init(viewerHost) {
     draw2d() { if (visible()) host.draw.grid2d('map', mapCanvas, 1.0); },
     draw3d: in3d(() => { if (visible()) draw3dMapPoints(); }),
   });
+  if (host.addSceneControl && host.robots) initMapPicker();
+}
+
+// ---- 여러 로봇을 한 지도 위에: 2D · 3D 오른쪽 아래 "지도" 고르기 ----
+// 바닥에 깔 지도 하나를 고른다 → 체크한 로봇들 (TF · 모델) 이 그 위에 그려진다. 지도 = 로봇들의 저장된 지도 (map_list · map_ids) + 지금 지도 (live).
+//   맨 위 "공통": origin · id 가 같은 지도 (같은 내용) 를 가진 로봇이 둘 이상이면 한 줄로 묶는다.
+//   그 지도를 불러와 쓰는 로봇이 있으면 그 로봇의 지도 (map 토픽) 를, 아무도 안 쓰면 저장된 지도 (map.pgm) 를 받아 와 그린다.
+//   shortcut: 로봇마다 map 좌표가 같다고 본다 (같은 지도를 불러와 localization 한 로봇끼리만 맞는다), 받아 온 저장 지도는 2D 칸만 (3D 표면 없음)
+function initMapPicker() {
+  const lists = new Map(), ids = new Map(), loaded = new Map();  // 로봇 꼬리표 → 지도 이름들 · {이름: {origin, id}} · 불러온 지도 이름
+  host.onTopic('map_list', (m, origin) => { lists.set(origin || '', String(m.data || '').split('\n').filter(Boolean)); render(); }, { allOrigins: true });
+  host.onTopic('map_ids', (m, origin) => { try { ids.set(origin || '', JSON.parse(String(m.data || '{}'))); } catch { /* 옛 로봇 */ } render(); }, { allOrigins: true });
+  host.onTopic('map_name', (m, origin) => { loaded.set(origin || '', String(m.data || '')); apply(); }, { allOrigins: true });
+  const label = (origin) => host.robotLabel?.(origin) || origin;
+  const short = (v) => String(v || '').slice(0, 6);
+
+  const box = document.createElement('div');
+  const title = document.createElement('div');
+  title.className = 'view-map-title';
+  title.textContent = '바닥 지도 — 하나 (체크한 로봇들이 그 위에)';
+  const select = document.createElement('select');
+  const note = document.createElement('div');
+  note.className = 'view-map-note';
+  box.append(title, select, note);
+  host.addSceneControl(box);
+
+  let choices = new Map();  // 값 → { kind: 'own' | 'live' | 'map', origin?, name?, robots: [{origin, name}], ids? }
+  let pick = (() => { try { return JSON.parse(localStorage.getItem('srf.mapPick') || 'null'); } catch { return null; } })();  // {kind, origin?, ids?, name?}
+  let signature = '';
+  function render() {
+    const robots = (host.robots?.() ?? []).map((robot) => robot.origin);
+    const next = new Map([['own', { kind: 'own', robots: [] }]]);
+    // 같은 지도 (origin · id 같음) 끼리 묶는다
+    const groups = new Map();
+    for (const origin of robots) {
+      for (const name of lists.get(origin) ?? []) {
+        const mapIds = ids.get(origin)?.[name];
+        const key = mapIds?.id ? `${mapIds.origin}/${mapIds.id}` : `${origin}\t${name}`;
+        if (!groups.has(key)) groups.set(key, { ids: mapIds, robots: [] });
+        groups.get(key).robots.push({ origin, name });
+      }
+    }
+    const common = [...groups.entries()].filter(([, group]) => group.ids?.id && new Set(group.robots.map((r) => r.origin)).size > 1);
+    const commonKeys = new Set(common.map(([key]) => key));
+    const sig = JSON.stringify([robots.map(label), [...groups.entries()].map(([k, g]) => [k, g.robots]), pick]);
+    if (sig === signature) return apply();
+    signature = sig;
+    select.replaceChildren(new Option('로봇마다 자기 지도 (겹쳐 그린다)', 'own'));
+    if (common.length) {
+      const group = document.createElement('optgroup');
+      group.label = '공통 — 같은 지도 (origin · id 같음)';
+      for (const [key, g] of common) {
+        const value = 'map:' + key;
+        next.set(value, { kind: 'map', ids: g.ids, robots: g.robots });
+        group.append(new Option(`${g.robots[0].name} · ${short(g.ids.origin)}/${short(g.ids.id)} — ${[...new Set(g.robots.map((r) => label(r.origin)))].join(', ')}`, value));
+      }
+      select.append(group);
+    }
+    for (const origin of robots) {
+      const group = document.createElement('optgroup');
+      group.label = label(origin);
+      next.set('live:' + origin, { kind: 'live', origin, robots: [{ origin }] });
+      group.append(new Option(`${label(origin)}-지금 지도 (live)`, 'live:' + origin));
+      for (const [key, g] of groups) {
+        if (commonKeys.has(key)) continue;  // 공통으로 위에 묶였다
+        const mine = g.robots.find((r) => r.origin === origin);
+        if (!mine) continue;
+        const value = 'map:' + key;
+        next.set(value, { kind: 'map', ids: g.ids, robots: g.robots });
+        group.append(new Option(`${label(origin)}-${mine.name}${g.ids?.id ? ` · ${short(g.ids.origin)}/${short(g.ids.id)}` : ''}`, value));
+      }
+      select.append(group);
+    }
+    choices = next;
+    select.value = valueOfPick();
+    apply();
+  }
+  // 저장한 고르기 → 지금 목록의 값 (같은 지도는 origin · id 로 찾는다 — 로봇이 바뀌거나 공통으로 묶여도 그대로)
+  function valueOfPick() {
+    if (!pick || pick.kind === 'own') return 'own';
+    if (pick.kind === 'live') return choices.has('live:' + pick.origin) ? 'live:' + pick.origin : 'own';
+    for (const [value, choice] of choices) {
+      if (choice.kind !== 'map') continue;
+      if (pick.ids?.id ? choice.ids?.id === pick.ids.id && choice.ids?.origin === pick.ids.origin : choice.robots.some((r) => r.origin === pick.origin && r.name === pick.name)) return value;
+    }
+    return 'own';
+  }
+  select.addEventListener('change', () => {
+    const choice = choices.get(select.value) || { kind: 'own' };
+    pick = choice.kind === 'own' ? null : choice.kind === 'live' ? { kind: 'live', origin: choice.origin } : { kind: 'map', ids: choice.ids, origin: choice.robots[0].origin, name: choice.robots[0].name };
+    try { localStorage.setItem('srf.mapPick', JSON.stringify(pick)); } catch { /* 이번만 */ }
+    apply();
+  });
+
+  // 고른 것을 그리기에 반영: 그 지도를 불러와 쓰는 로봇 → 그 로봇의 지도 (live). 아무도 → 저장 지도를 받아 와서
+  let fetched = null, fetching = '';  // { key, grid }
+  function apply() {
+    const choice = choices.get(select.value) || { kind: 'own' };
+    if (choice.kind === 'own') { host.setMapSource(undefined); note.className = 'view-map-note'; note.textContent = '로봇마다 자기 지도를 그린다 — 지도 좌표가 다르면 어긋나 겹친다'; return; }
+    if (choice.kind === 'live') { host.setMapSource(choice.origin); note.className = 'view-map-note'; note.textContent = `${label(choice.origin)} 이 지금 쓰는 지도 (${loaded.get(choice.origin) || 'SLAM 중'})`; return; }
+    const using = choice.robots.filter((r) => loaded.get(r.origin) === r.name);
+    const common = new Set(choice.robots.map((r) => r.origin)).size > 1;
+    note.className = common ? 'view-map-note common' : 'view-map-note';
+    if (using.length) {
+      host.setMapSource(using[0].origin);
+      note.textContent = `${common ? '공통 지도 · ' : ''}지금 이 지도를 쓰는 로봇: ${using.map((r) => label(r.origin)).join(', ')} — 그 로봇의 지도를 그린다`;
+      return;
+    }
+    const key = choice.ids?.id || `${choice.robots[0].origin}\t${choice.robots[0].name}`;
+    host.setMapSource('static');
+    if (fetched?.key === key) { note.textContent = `${common ? '공통 지도 · ' : ''}아무 로봇도 이 지도를 쓰지 않는다 — 저장된 지도를 받아 와 그린다`; return; }
+    if (fetching === key) return;
+    fetching = key;
+    note.textContent = '저장된 지도를 받아 오는 중 ...';
+    fetchMap(choice.robots[0]).then((grid) => { fetched = { key, grid }; fetching = ''; apply(); })
+      .catch((error) => { fetching = ''; note.textContent = `지도를 받아 오지 못했다: ${error.message}`; });
+  }
+  setInterval(render, 1500);
+
+  // 왼쪽 아래 로봇 줄: 그 로봇이 지금 보는 지도 + "기준으로 보기" (그 로봇의 지도를 바닥으로)
+  const robotMapValue = (origin) => {
+    const name = loaded.get(origin);
+    const mapIds = name ? ids.get(origin)?.[name] : null;
+    if (mapIds?.id) for (const [value, choice] of choices) if (choice.kind === 'map' && choice.ids?.id === mapIds.id && choice.ids?.origin === mapIds.origin) return value;
+    if (name) for (const [value, choice] of choices) if (choice.kind === 'map' && choice.robots.some((r) => r.origin === origin && r.name === name)) return value;
+    return 'live:' + origin;
+  };
+  host.setViewRobotExtra?.((origin) => {
+    const name = loaded.get(origin);
+    const mapIds = name ? ids.get(origin)?.[name] : null;
+    const value = robotMapValue(origin);
+    const choice = choices.get(select.value) || { kind: 'own' };
+    // 바닥 지도와 같은가: base = 바닥이 이 로봇의 지도, same = 같은 지도 (origin · id), other = 다른 지도 (좌표가 어긋날 수 있다)
+    const tone = choice.kind === 'own' ? '' : select.value === value ? (choice.kind === 'live' ? 'base' : 'same') : 'other';
+    const note = (name ? `${name}${mapIds?.id ? ` · ${short(mapIds.origin)}/${short(mapIds.id)}` : ''}` : 'SLAM 중 (live)') + (tone === 'other' ? ' · 다른 지도' : '');
+    return {
+      note,
+      tone,
+      action: { label: '기준', title: '이 로봇이 지금 보는 지도를 바닥 지도로', run: () => { select.value = value; select.dispatchEvent(new Event('change')); } },
+    };
+  });
+
+  // 저장된 지도 (map.pgm + map.yaml) 를 그 로봇에서 조각으로 받아 OccupancyGrid 모양으로 (map_catalog/get_map_image 를 map/image 로)
+  async function fetchMap({ origin, name }) {
+    let bytes = null, yaml = '', offset = 0;
+    for (;;) {
+      const part = await host.rpc('map/image', { name, offset }, 15000, origin);
+      if (!part.ok) throw new Error(part.message || '없다');
+      if (part.yaml) yaml = part.yaml;
+      if (!bytes) bytes = new Uint8Array(part.total);
+      const chunk = Uint8Array.from(atob(part.pgm || ''), (c) => c.charCodeAt(0));
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+      if (!chunk.length || offset >= part.total) break;
+    }
+    return pgmGrid(bytes, yaml);
+  }
+  function pgmGrid(bytes, yaml) {
+    let at = 0;
+    const token = () => {  // PGM 머리: P5 너비 높이 최댓값 (# 주석 건너뛰기)
+      for (;;) {
+        while (/\s/.test(String.fromCharCode(bytes[at]))) at += 1;
+        if (bytes[at] !== 35) break;
+        while (bytes[at] !== 10) at += 1;
+      }
+      let text = '';
+      while (at < bytes.length && !/\s/.test(String.fromCharCode(bytes[at]))) text += String.fromCharCode(bytes[at++]);
+      return text;
+    };
+    if (token() !== 'P5') throw new Error('map.pgm 이 P5 가 아니다');
+    const width = Number(token()), height = Number(token());
+    token();
+    at += 1;
+    const number = (key, fallback) => Number((new RegExp(`^${key}:\\s*([-0-9.eE]+)`, 'm').exec(yaml) || [])[1] ?? fallback);
+    const origin = (/^origin:\s*\[([^\]]*)\]/m.exec(yaml) || [])[1]?.split(',').map(Number) ?? [0, 0, 0];
+    const negate = number('negate', 0), free = number('free_thresh', 0.196), occupied = number('occupied_thresh', 0.65);
+    const data = new Int8Array(width * height);
+    for (let y = 0; y < height; ++y) {
+      for (let x = 0; x < width; ++x) {
+        const p = bytes[at + y * width + x];
+        const value = negate ? p / 255 : (255 - p) / 255;  // 어두울수록 막힘 (map_server 와 같은 뜻)
+        data[(height - 1 - y) * width + x] = value > occupied ? 100 : value < free ? 0 : -1;  // pgm 첫 줄 = 지도 맨 위
+      }
+    }
+    return {
+      header: { frame: 'map' }, width, height, resolution: number('resolution', 0.05), data,
+      origin: { position: { x: origin[0] || 0, y: origin[1] || 0, z: 0 }, orientation: { x: 0, y: 0, z: Math.sin((origin[2] || 0) / 2), w: Math.cos((origin[2] || 0) / 2) } },
+    };
+  }
+  // 받아 온 저장 지도: 로봇마다가 아니라 한 번 (once) 바닥에
+  host.addOverlay({
+    order: 10,
+    once: true,
+    draw2d() { if (host.mapSource?.() === 'static' && fetched) host.draw.grid2d(fetched.grid, mapCanvas, 1.0); },
+    draw3d: in3d(() => { if (host.mapSource?.() === 'static' && fetched) draw3dMapPoints(fetched.grid); }),
+  });
+  render();
 }

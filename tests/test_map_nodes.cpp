@@ -41,6 +41,20 @@ fs::path temp_dir(const std::string& tag) {
 
 }  // namespace
 
+SRF_TEST(map_server_thins_a_cloud_too_big_to_send) {
+  std::vector<std::array<float, 3>> points;
+  std::vector<std::array<std::uint8_t, 3>> colors;
+  for (int i = 0; i < 1000; ++i) {
+    points.push_back({0.001F * static_cast<float>(i), 0.0F, 0.0F});
+    colors.push_back({1, 2, 3});
+  }
+  srf_map::thin_cloud(points, colors, 1000);
+  CHECK_EQ(1000U, points.size());  // 상한 안이면 그대로
+  srf_map::thin_cloud(points, colors, 100);
+  CHECK(points.size() <= 100U && points.size() > 40U);
+  CHECK_EQ(points.size(), colors.size());
+}
+
 SRF_TEST(map_server_loads_and_unloads) {
   const fs::path directory = temp_dir("server");
   const srf_engine::msgs::OccupancyGrid grid = make_grid(20, 10);

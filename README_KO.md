@@ -40,7 +40,7 @@ target_link_libraries(my_robot PRIVATE srf_map::srf_map)
 
 | 뷰어 | Target | 등록 |
 |---|---|---|
-| 웹 | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"map"})` — 지도 표시(`/plugins/map.js`, 패널 없음): `map` 토픽을 2D · 3D 화면에 그린다 (`slam_status` 가 idle 이면 숨김). `Fit` 이 맞추는 범위 |
+| 웹 | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"map"})` — 지도 표시(`/plugins/map.js`, 패널 없음): `map` 토픽을 2D · 3D 화면에 그린다 (`slam_status` 가 idle 이면 숨김). `Fit` 이 맞추는 범위. 3D 지도 (`/plugins/map_surface.js`): 3D 화면의 `Live 3D` (`map_surface`, 지금 쌓은 것) · `Loaded 3D` (불러온 지도: `map_surface_loaded` 가 비어 있지 않으면 그것, 아니면 `map_surface` 안에서 불러온 것으로 표시된 점) |
 | 웹 | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"markers"})` (`srf_map_web_plugins.hpp`) — 지도 마커 · 구역 패널(`/plugins/markers.js`)과 `markers/upsert`·`remove`·`save` RPC(`map_marker/*` 서비스) |
 
 앱 뷰어 CMake에서 (srf-viz 다음에): `add_subdirectory(<libs>/srf-map/viz ...)` 하고 target을 링크한다. 패널은 node의 서비스만 부르므로 뷰어에 라이브러리 자체는 필요 없다.

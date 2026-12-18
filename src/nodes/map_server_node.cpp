@@ -2,7 +2,9 @@
 
 #include "srf_map/codecs.hpp"
 
+#include <cmath>
 #include <filesystem>
+#include <unordered_set>
 #include <utility>
 
 #include "srf_engine/cloud_io.hpp"
@@ -82,6 +84,25 @@ void MapServerNode::unload() {
   logger().info("map_server: unloaded");
 }
 
+void thin_cloud(std::vector<std::array<float, 3>>& points, std::vector<std::array<std::uint8_t, 3>>& colors, std::size_t max) {
+  for (double cell = 0.01; points.size() > max; cell *= 1.5) {
+    std::unordered_set<std::uint64_t> seen;
+    seen.reserve(points.size());
+    const bool colored = colors.size() == points.size();
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+      std::uint64_t key = 0;
+      for (const float v : points[i]) key = (key << 21) | (static_cast<std::uint64_t>(std::llround(v / cell)) & 0x1fffff);
+      if (!seen.insert(key).second) continue;
+      points[kept] = points[i];
+      if (colored) colors[kept] = colors[i];
+      ++kept;
+    }
+    points.resize(kept);
+    if (colored) colors.resize(kept);
+  }
+}
+
 void MapServerNode::publish_surface(const std::string& ply) {
   if (loaded_surface_topic_.value().empty()) return;
   std::vector<std::array<float, 3>> points;
@@ -93,6 +114,12 @@ void MapServerNode::publish_surface(const std::string& ply) {
     } else {
       logger().warn("map_server: 3D 지도를 읽지 못했다: %s", ply.c_str());
     }
+  }
+  // shortcut: 한 프레임 상한 (32 MiB ≈ 200 만 점) 때문에 보내는 것만 솎는다 (파일은 그대로). 원본 밀도로 봐야 하면 나눠 보낸다
+  constexpr std::size_t kMaxSentPoints = 1'500'000;
+  if (points.size() > kMaxSentPoints) {
+    thin_cloud(points, colors, kMaxSentPoints);
+    logger().info("map_server: 3D 지도를 %zu 점으로 솎아 보낸다", points.size());
   }
   publish(loaded_surface_topic_.value(), srf_engine::make_cloud(points, colors, frame_id_.value(), now()), srf_engine::QOS_LATCHED);
 }

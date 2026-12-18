@@ -43,6 +43,7 @@ sequenceDiagram
 3. **Read**: reads with [map_io](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_io.md)'s `load_map(path, frame_id, now())` and publishes on the `topic_name` topic with `QOS_LATCHED`. Because it is latched, nodes that subscribe later receive it too.
 4. **Result codes**: file missing → 1, `MapIoError` → 2, any other exception → 255, success → 0.
 5. **Unload**: `unload_map` publishes an empty 0×0 map (resolution 0.05) on the same topic. Subscribers treat size 0 as "no map".
+6. **3D map**: on load, `surface.ply` next to the yaml is read and published as one `PointCloud2` on `loaded_surface_topic` (latched). If there is none, or on unload, an empty cloud is published so the previous map's 3D does not remain. A failed read only logs a warning. A network frame is limited to 32 MiB (srf-engine `kMaxFrame`).
 
 ## Interface
 
@@ -51,6 +52,7 @@ sequenceDiagram
 | Direction | Name | Type | QoS | Description |
 |---|---|---|---|---|
 | Out | value of `topic_name` (default `map`) | `nav_msgs/OccupancyGrid` | `QOS_LATCHED` | Map |
+| Out | value of `loaded_surface_topic` (default `map_surface_loaded`) | `sensor_msgs/PointCloud2` | `QOS_LATCHED` | 3D map of the loaded map |
 
 ### Services
 
@@ -69,6 +71,7 @@ sequenceDiagram
 | `topic_name` | string | `"map"` | Topic to publish on |
 | `frame_id` | string | `"map"` | Map `header.frame_id` |
 | `maps_directory` | string | `""` | Base folder for relative paths |
+| `loaded_surface_topic` | string | `"map_surface_loaded"` | Topic for the loaded 3D map (read-only; `""` = not published) |
 
 ## Example
 

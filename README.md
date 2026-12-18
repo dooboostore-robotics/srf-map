@@ -40,7 +40,7 @@ The web viewer panel for this node lives here in `viz/` (like srf-nav's), built 
 
 | Viewer | Target | Register |
 |---|---|---|
-| Web | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"map"})` — the map display (`/plugins/map.js`, no panel): the `map` topic on the 2D and 3D views (hidden while `slam_status` is idle), and what `Fit` fits |
+| Web | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"map"})` — the map display (`/plugins/map.js`, no panel): the `map` topic on the 2D and 3D views (hidden while `slam_status` is idle), and what `Fit` fits. The 3D map (`/plugins/map_surface.js`): `Live 3D` (`map_surface`, being accumulated) and `Loaded 3D` on the 3D view (`map_surface_loaded` if it is non-empty, otherwise the points marked as loaded inside `map_surface`) |
 | Web | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"markers"})` (`srf_map_web_plugins.hpp`) — the map markers · zones panel (`/plugins/markers.js`) and the `markers/upsert`·`remove`·`save` RPCs (`map_marker/*` services) |
 
 In an app viewer's CMake (after srf-viz): `add_subdirectory(<libs>/srf-map/viz ...)`, then link the target. The panel only calls the node's services, so the viewer does not need the library itself.

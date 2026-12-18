@@ -36,7 +36,7 @@ sequenceDiagram
 3. **Path**: strips a `.yaml` extension from `map_url` (`map` if empty). Absolute paths are used as is; relative paths become `maps_directory / url`.
 4. **Thresholds**: uses the request's `free_thresh`/`occupied_thresh` if greater than 0, otherwise the parameter defaults.
 5. **Write**: writes `<path>.pgm` and `<path>.yaml` with [map_io](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_io.md)'s `save_map` (creating the folder if needed).
-6. **3D map (optional)**: the node keeps the latest point cloud from `map_surface_topic` (default `map_surface`, `""` = off; a streaming topic, so it is subscribed all the time). If one has arrived, it is written next to the map as `surface.ply` (binary PLY: x · y · z, red · green · blue). Failing to write it does not fail the save.
+6. **3D map (optional)**: the node keeps the latest point cloud from `map_surface_topic` (default `map_surface`, `""` = off; a streaming topic, so it is subscribed all the time). If one has arrived, it is written next to the map as `surface.ply` (binary PLY: x · y · z, red · green · blue). Failing to write it does not fail the save. This topic carries the thinned live cloud; when saving through [map_catalog](map_catalog.md), cartographer's `write_state` then overwrites `surface.ply` with the full-density points.
 
 ## Interface
 
@@ -45,6 +45,7 @@ sequenceDiagram
 | Direction | Name | Type | QoS | Description |
 |---|---|---|---|---|
 | In (only during a request) | request's `map_topic` (default `map`) | `nav_msgs/OccupancyGrid` | `QOS_LATCHED` | Map to save |
+| In | value of `map_surface_topic` (default `map_surface`) | `sensor_msgs/PointCloud2` | `QOS_SENSOR_DATA` | 3D map to save |
 
 ### Services
 
@@ -62,6 +63,7 @@ sequenceDiagram
 | `free_thresh_default` | double | `0.196` | 0 < x < 1 | |
 | `occupied_thresh_default` | double | `0.65` | 0 < x < 1 | |
 | `maps_directory` | string | `""` | | Base for relative paths |
+| `map_surface_topic` | string | `"map_surface"` | | Read-only. `""` = no 3D map |
 
 ## Example
 

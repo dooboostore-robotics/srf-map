@@ -30,9 +30,12 @@ function decode(cloud) {
 }
 
 function draw3d(ctx, info, part) {
-  const cloud = host.latest('map_surface');
+  // 불러온 지도: map_server 가 내는 map_surface_loaded 가 있으면 그것 전부. 없거나 비었으면 map_surface 안의 표시된 점
+  const loaded = part && host.latest('map_surface_loaded');
+  const whole = loaded && loaded.width * loaded.height > 0;
+  const cloud = whole ? loaded : host.latest('map_surface');
   if (!cloud || !cloud.fields) return;
-  const surface = decode(cloud)?.[part];
+  const surface = decode(cloud)?.[whole ? 0 : part];
   const frame = host.frameTransform(cloud.header.frame);
   if (!surface || !surface.count || !frame || info.width < 2 || info.height < 2) return;
   // 그래픽카드 (WebGL) 로: 실제 색 그대로. 못 쓰면 아래 CPU 길 (색을 채널마다 4 비트로 묶어 같은 색끼리 칠한다)

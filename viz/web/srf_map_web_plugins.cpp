@@ -18,7 +18,8 @@ MapWebPlugin::MapWebPlugin() : VizWebPlugin({"map", "Map", "/plugins/map.js"}) {
 void MapWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_www(SRF_MAP_VIZ_WEB_WWW);
   host.add_topic({"map", srf_engine::net::Kind::Grid, srf_engine::QOS_LATCHED});
-  host.add_topic({srf_engine::MAP_SURFACE_TOPIC_NAME, srf_engine::net::Kind::PointCloud, srf_engine::QOS_SENSOR_DATA});  // 3D 지도 (3D 탭의 Live 3D · Loaded 3D — map_surface.js)
+  host.add_topic({srf_engine::MAP_SURFACE_TOPIC_NAME, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // latch: 새로고침한 브라우저도 마지막 것을 받는다 (로봇이 서 있으면 다시 안 온다)  // 3D 지도 (3D 탭의 Live 3D · Loaded 3D — map_surface.js)
+  host.add_topic({srf_engine::MAP_SURFACE_LOADED_TOPIC_NAME, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // 재구성 노드가 없으면 불러온 3D 지도는 여기로만 온다
 }
 
 MarkersWebPlugin::MarkersWebPlugin() : VizWebPlugin({"markers", "지도 마커 · 구역", "/plugins/markers.js"}) {}

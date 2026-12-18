@@ -75,7 +75,8 @@ maps_directory/            (current working directory if empty)
 ├── office/
 │   ├── map.yaml
 │   ├── map.pgm
-│   ├── surface.ply        ← the 3D map (latest `map_surface` point cloud), written on save when one is being published
+│   ├── surface.ply        ← the 3D map, written on save by map_saver and then overwritten at full density by cartographer's write_state
+│   ├── slam_state.bin     ← cartographer's visual landmarks (only with visual odometry)
 │   └── markers.yaml       ← read and written by map_marker
 └── map_20261129_101500/   ← saving without a name uses a timestamp name
 ```
@@ -87,11 +88,13 @@ maps_directory/            (current working directory if empty)
 
 | Service | What it does |
 |---|---|
-| `load_map` | `map_server/load_map` → on success, cartographer `mode=localization` → marker `load` → save the map name to the state file → pause pose recording for `pose_settle` → announce the start pose → publish `map_name` |
-| `save_map` | If the name is empty, `map_YYYYMMDD_HHMMSS` → `map_saver/save_map` (`<name>/map`) → marker `save` (`<name>/markers.yaml`) → make this name the **current map** → save the state file |
+| `load_map` | `map_server/load_map` → on success, cartographer `mode=localization` → cartographer `load_state` (`<name>/slam_state.bin`) → marker `load` → save the map name to the state file → pause pose recording for `pose_settle` → announce the start pose → publish `map_name`. Reloading the currently loaded map starts from the tracked pose instead of the start marker |
+| `save_map` | If the name is empty, `map_YYYYMMDD_HHMMSS` → `map_saver/save_map` (`<name>/map`) → marker `save` (`<name>/markers.yaml`) → cartographer `write_state` (`<name>/slam_state.bin`) → make this name the **current map** → save the state file with the current pose |
 | `delete_map` | Deletes the whole folder. If it was the currently loaded map: `map_server/unload_map` → `mode=idle` → marker `clear` → clear the map in the state file |
 | `unload_map` | `map_server/unload_map` → `mode=idle` → marker `clear` → clear the map in the state file (the folder stays) |
 | `set_slam_mode` | Accepts only `mapping`/`localization`/`idle`. Changes cartographer's `mode` parameter. Switching to `mapping` **clears the old map's markers** (the new map has a different coordinate frame), unloads any loaded map from `map_server`, and clears the map in the state file |
+| `get_map_image` | JSON `{name, offset, length}` → `{ok, total, pgm (base64, at most 30000 bytes per call)}`, plus `yaml` and `start` (start marker x, y, yaw) on the first chunk. For a map editor |
+| `put_map_image` | JSON `{name, from, pgm, offset, total, yaml, start}`: chunks are sent in order (`total=0` = yaml only). An existing map must keep the same pgm size and gets `.bak` copies; a new name copies `map.pgm`, `map.yaml`, `markers.yaml`, `surface.ply` from `from`. `start` moves the start marker. If it is the loaded map, it is reloaded |
 
 `map_status` carries the latest result, latched, such as `"ready"`, `"loaded office"`, `"saved office"`, `"map not found: …"`, `"load failed: …"`, `"slam mode: mapping"`.
 
@@ -115,7 +118,7 @@ Enabled when `state_file` is set (leaving it empty disables the whole feature). 
 |---|---|
 | `map` | Current map name (`""` if none) |
 | `pose` | Last pose (in the `map` frame). Cleared to `null` when the map changes — coordinates from another map are meaningless |
-| `pose_source` | `initialpose` (announced by a person or node) / `tracked` (recorded by following TF) / `restored` (restored pose) |
+| `pose_source` | `initialpose` (announced by a person or node) / `tracked` (recorded by following TF) / `restored` (restored pose) / `saved` (read at `save_map`) |
 | `updated` | Wall-clock time of the save |
 
 **When it saves immediately**
@@ -159,10 +162,11 @@ Saves write to a temporary file (`.tmp`) and rename it — if power is lost mid-
 | `<node_name>/delete_map` | `srf_map::DeleteMapRequest{map_url=name}` → `srf_map::DeleteMapResponse{result, message}` |
 | `<node_name>/unload_map` | `std_msgs/Empty` → `std_msgs/Empty` |
 | `<node_name>/set_slam_mode` | `std_msgs/String{mapping\|localization\|idle}` → `std_msgs/Bool` |
+| `<node_name>/get_map_image` · `<node_name>/put_map_image` | `std_msgs/String` (JSON) → `std_msgs/String` (JSON) |
 
 ### Services (called)
 
-`<map_server>/load_map`, `<map_server>/unload_map`, `<map_saver>/save_map`, `<cartographer_node>/set_parameters`, `<map_marker>/load|save|clear`. If one is missing, only that step fails and is logged (a single warning if there is no marker node).
+`<map_server>/load_map`, `<map_server>/unload_map`, `<map_saver>/save_map`, `<cartographer_node>/set_parameters`, `<cartographer_node>/write_state|load_state` (silently skipped if absent), `<map_marker>/load|save|clear`. If one is missing, only that step fails and is logged (a single warning if there is no marker node).
 
 ### Parameters
 
@@ -249,7 +253,7 @@ markers:
 - Service handlers proceed by calling other services synchronously on the caller's thread. Saving can take as long as map_saver's `save_map_timeout`.
 - Service handlers (caller thread) and timers (node strand) both touch state. The list, name, status, and persistence state are mutex-protected, but some values such as `settle_until_` are written without protection (per the code).
 - When the restored pose is announced as `initialpose` on map load, this node receives that message too, so `pose_source` soon changes to `initialpose` (semantically the same pose).
-- Right after `save_map`, the map name changes so the saved `pose` is cleared; it is filled in again on the next pose tracking cycle.
+- `save_map` records the current pose (`pose_source=saved`) only if the TF lookup succeeds.
 - `delete_map` deletes the whole folder (no trash).
 
 ## Related docs

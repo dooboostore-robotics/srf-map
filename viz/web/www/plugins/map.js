@@ -161,9 +161,6 @@ export function init(viewerHost) {
 //   shortcut: 로봇마다 map 좌표가 같다고 본다 (같은 지도를 불러와 localization 한 로봇끼리만 맞는다), 받아 온 저장 지도는 2D 칸만 (3D 표면 없음)
 function initMapPicker() {
   const lists = new Map(), ids = new Map(), loaded = new Map();  // 로봇 꼬리표 → 지도 이름들 · {이름: {origin, id}} · 불러온 지도 이름
-  host.onTopic('map_list', (m, origin) => { lists.set(origin || '', String(m.data || '').split('\n').filter(Boolean)); render(); }, { allOrigins: true });
-  host.onTopic('map_ids', (m, origin) => { try { ids.set(origin || '', JSON.parse(String(m.data || '{}'))); } catch { /* 옛 로봇 */ } render(); }, { allOrigins: true });
-  host.onTopic('map_name', (m, origin) => { loaded.set(origin || '', String(m.data || '')); apply(); }, { allOrigins: true });
   const label = (origin) => host.robotLabel?.(origin) || origin;
   const short = (v) => String(v || '').slice(0, 6);
 
@@ -347,5 +344,9 @@ function initMapPicker() {
     draw2d() { if (host.mapSource?.() === 'static' && fetched) host.draw.grid2d(fetched.grid, mapCanvas, 1.0); },
     draw3d: in3d(() => { if (host.mapSource?.() === 'static' && fetched) draw3dMapPoints(fetched.grid); }),
   });
+  // 구독은 맨 끝에서: 지난 값을 바로 주므로 위의 함수 · 변수가 다 준비된 뒤여야 한다
+  host.onTopic('map_list', (m, origin) => { lists.set(origin || '', String(m.data || '').split('\n').filter(Boolean)); render(); }, { allOrigins: true });
+  host.onTopic('map_ids', (m, origin) => { try { ids.set(origin || '', JSON.parse(String(m.data || '{}'))); } catch { /* 옛 로봇 */ } render(); }, { allOrigins: true });
+  host.onTopic('map_name', (m, origin) => { loaded.set(origin || '', String(m.data || '')); apply(); }, { allOrigins: true });
   render();
 }

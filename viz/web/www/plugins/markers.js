@@ -231,17 +231,32 @@ export function init(host) {
     if (!data.zones.length && !data.markers.length) list.append(element('div', 'muted', '마커·구역 없음'));
   }
 
-  host.onTopic('map_markers', (message) => {
+  // 로봇마다 자기 마커 · 구역 (지도가 달라질 수 있다). 패널 (목록 · 편집) 은 보는 로봇 것, 2D · 3D 는 그리는 로봇 것
+  const byOrigin = new Map();
+  const empty = { markers: [], zones: [] };
+  const focusKey = () => host.focusRobot?.() || '';
+  host.onTopic('map_markers', (message, origin) => {
     if (!message) return;
-    data = { markers: message.markers || [], zones: message.zones || [] };
+    byOrigin.set(origin || '', { markers: message.markers || [], zones: message.zones || [] });
+    syncData();
+  }, { allOrigins: true });
+  function syncData() {
+    const next = byOrigin.get(focusKey()) ?? (byOrigin.size === 1 ? [...byOrigin.values()][0] : empty);  // 꼬리표 없는 단일 로봇 · 아직 안 정해진 포커스
+    if (next === data) return;
+    data = next;
     renderList();
-  });
+  }
+  setInterval(syncData, 500);  // 보는 로봇이 바뀌면 패널도
+  const drawData = () => {
+    const origin = host.drawingRobot?.()?.origin;
+    return origin ? byOrigin.get(origin) ?? empty : data;
+  };
 
   host.addOverlay({
     key: 'map_zones',
     label: 'Map zones (구역)',
     draw2d(ctx, { worldToScreen, scale }) {
-      for (const zone of data.zones) {
+      for (const zone of drawData().zones) {
         if (hidden.has(`z:${zone.name}`)) continue;
         const points = footprint(zone).map((p) => worldToScreen(p.x, p.y));
         if (zone.shape === 'path') {  // 길: 선 + 점, 첫 점에 이름
@@ -286,7 +301,7 @@ export function init(host) {
         ctx.lineTo(pb.x, pb.y);
         ctx.stroke();
       };
-      for (const zone of data.zones) {
+      for (const zone of drawData().zones) {
         if (hidden.has(`z:${zone.name}`)) continue;
         ctx.strokeStyle = colorOf(zone, 0.9);
         ctx.lineWidth = 1.2;
@@ -339,7 +354,7 @@ export function init(host) {
     key: 'map_markers',
     label: 'Map markers (마커)',
     draw2d(ctx, { worldToScreen, scale }) {
-      for (const marker of data.markers) {
+      for (const marker of drawData().markers) {
         if (hidden.has(`m:${marker.name}`)) continue;
         const p = worldToScreen(marker.pose.position.x, marker.pose.position.y);
         const yaw = yawOf(marker.pose.orientation);
@@ -394,7 +409,7 @@ export function init(host) {
         ctx.lineTo(pb.x, pb.y);
         ctx.stroke();
       };
-      for (const marker of data.markers) {
+      for (const marker of drawData().markers) {
         if (hidden.has(`m:${marker.name}`)) continue;
         const p = marker.pose.position;
         ctx.strokeStyle = colorOf(marker, 1);

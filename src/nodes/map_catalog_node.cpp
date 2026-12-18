@@ -270,6 +270,7 @@ void MapCatalogNode::announce_start(const std::string& name, const std::optional
     initial_pose_sends_.store(0);
     // 호출마다 세대 번호를 붙인다: 옛 타이머 (옛 자세를 들고 있다) 가 안 죽고 남아 같은 횟수 카운터를 쓰면 새 자세와 번갈아 보낸다
     const int generation = initial_pose_generation_.fetch_add(1) + 1;
+    initial_pose_timer_.cancel();  // Timer 는 손잡이다: 덮어쓰기만 하면 옛 타이머가 지도를 불러올 때마다 하나씩 남아 2 Hz 로 돈다
     initial_pose_timer_ = create_timer(0.5, [this, initial, generation] {
       if (generation != initial_pose_generation_.load()) return;  // 더 새 자세가 있다
       if (initial_pose_sends_.load() >= 6) return;  // 한 번만 6회 (자기 Timer 취소는 move-assign과 경쟁)
@@ -427,6 +428,15 @@ bool MapCatalogNode::set_slam_mode(const std::string& mode) {
 }
 
 
+// SLAM 노드가 지도와 같이 두는 것 (cartographer: 영상 랜드마크) 을 지도 폴더에 저장 · 불러오기. 그 서비스가 없는 SLAM 이면 조용히 넘어간다.
+void MapCatalogNode::sync_slam_state(const std::string& action, const std::string& name) {
+  try {
+    const std::string path = (directory() / name / "slam_state.bin").string();
+    (void)call_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(cartographer_node_.value() + "/" + action, srf_engine::msgs::String{path});
+  } catch (const std::exception&) {
+  }
+}
+
 srf_map::LoadMapResponse MapCatalogNode::on_load(const srf_map::LoadMapRequest& request) {
   std::string name = request.map_url;
   const std::string suffix = "/map.yaml";
@@ -472,6 +482,7 @@ srf_map::LoadMapResponse MapCatalogNode::load_map(const std::string& name, const
       loaded_name_ = name;
     }
     set_slam_mode("localization");
+    sync_slam_state("load_state", name);
     sync_markers("load", name);
     set_state_map(name);
     if (restored) set_state_pose(*restored, "restored");
@@ -515,6 +526,7 @@ srf_map::SaveMapResponse MapCatalogNode::on_save(const srf_map::SaveMapRequest& 
       loaded_name_ = name;
     }
     sync_markers("save", name);
+    sync_slam_state("write_state", name);
     set_state_map(name);  // 만든 지도 = 지금 지도 (같은 좌표계라 위치도 이어 적는다)
     // 탐사(mapping) 중에는 지도 이름이 없어 track_pose 가 자세를 적지 않았다: 저장하는 지금 자세를 바로 읽어 적는다.
     // (이 지도를 곧바로 불러오면 출발 마커 대신 이 자세로 시작한다)

@@ -57,27 +57,33 @@ bool MapSaverNode::save(const srf_map::SaveMapRequest& request) {
                    request.map_mode.c_str());
     return false;
   }
-  std::mutex mutex;
-  std::condition_variable arrived;
-  std::shared_ptr<const srf_engine::msgs::OccupancyGrid> map;
+  // cancel 은 돌고 있는 콜백을 기다리지 않는다: 콜백이 쓰는 것은 이 함수의 스택이 아니라 함께 쥔 상자에 둔다
+  struct Waiting {
+    std::mutex mutex;
+    std::condition_variable arrived;
+    std::shared_ptr<const srf_engine::msgs::OccupancyGrid> map;
+  };
+  const auto waiting = std::make_shared<Waiting>();
   srf_engine::Subscription<srf_engine::msgs::OccupancyGrid> subscription = subscribe<srf_engine::msgs::OccupancyGrid>(
       request.map_topic.empty() ? "map" : request.map_topic,
-      [&](const srf_engine::msgs::OccupancyGrid& grid) {
+      [waiting](const srf_engine::msgs::OccupancyGrid& grid) {
         {
-          std::lock_guard<std::mutex> lock(mutex);
-          map = std::make_shared<const srf_engine::msgs::OccupancyGrid>(grid);
+          std::lock_guard<std::mutex> lock(waiting->mutex);
+          waiting->map = std::make_shared<const srf_engine::msgs::OccupancyGrid>(grid);
         }
-        arrived.notify_all();
+        waiting->arrived.notify_all();
       },
       srf_engine::QOS_LATCHED);
+  std::shared_ptr<const srf_engine::msgs::OccupancyGrid> map;
   {
-    std::unique_lock<std::mutex> lock(mutex);
-    if (!arrived.wait_for(lock, std::chrono::duration<double>(save_map_timeout_.value()),
-                          [&] { return map != nullptr; })) {
+    std::unique_lock<std::mutex> lock(waiting->mutex);
+    if (!waiting->arrived.wait_for(lock, std::chrono::duration<double>(save_map_timeout_.value()),
+                                   [&] { return waiting->map != nullptr; })) {
       logger().error("map 토픽을 %0.1f초 안에 받지 못했다", save_map_timeout_.value());
       subscription.cancel();
       return false;
     }
+    map = waiting->map;
   }
   subscription.cancel();
   const double free = request.free_thresh > 0.0 ? request.free_thresh : free_thresh_default_.value();

@@ -253,7 +253,7 @@ export function init(host) {
   };
 
   host.addOverlay({
-    key: 'map_zones',
+    key: 'map_zones', topics: ['map_markers'],
     label: 'Map zones (구역)',
     draw2d(ctx, { worldToScreen, scale }) {
       for (const zone of drawData().zones) {
@@ -351,7 +351,7 @@ export function init(host) {
     },
   });
   host.addOverlay({
-    key: 'map_markers',
+    key: 'map_markers', topics: ['map_markers'],
     label: 'Map markers (마커)',
     draw2d(ctx, { worldToScreen, scale }) {
       for (const marker of drawData().markers) {

@@ -136,7 +136,7 @@ export function init(viewerHost) {
     return slam.data === 'mapping' || slam.data === 'localization';
   };
   host.addOverlay({
-    key: 'map',
+    key: 'map', topics: ['map'],
     mapLayer: true,  // 여러 로봇 화면: 오른쪽 아래에서 고른 지도 출처 로봇만 그린다
     label: 'Map',
     color: 'linear-gradient(90deg, #1d2430 50%, #a9b4c6 50%)',  // 벽 · 빈 곳

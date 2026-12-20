@@ -1,6 +1,6 @@
 # map_marker — markers and zones on the map (one node, one message)
 
-> **Summary**: Gathers **markers** (named 3D poses + size) and **zones** (polygon prisms, boxes, spheres) on the map into a single `srf_msgs/MapMarkers` message, publishes it on the `map_markers` topic (latched), and lets any node add, update, or delete entries via services at runtime. Saved and loaded together with `markers.yaml` in the map folder.
+> **Summary**: Gathers **markers** (named 3D poses + size) and **zones** (polygon prisms, boxes, spheres, paths) on the map into a single `srf_msgs/MapMarkers` message, publishes it on the `map_markers` topic (latched), and lets any node add, update, or delete entries via services at runtime. Saved and loaded together with `markers.yaml` in the map folder.
 
 ## When to use
 
@@ -53,8 +53,8 @@ struct MapMarker {            // named pose
 };
 struct MapZone {              // 3D region
   std::string name, kind, frame_id = "map", owner;
-  std::string shape = "polygon";     // "polygon" | "box" | "sphere"
-  std::vector<Point> polygon;        // polygon: floor polygon with 3+ points
+  std::string shape = "polygon";     // "polygon" | "box" | "sphere" | "path"
+  std::vector<Point> polygon;        // polygon: floor polygon with 3+ points; path: the line's points (no area)
   double min_z = 0.0, max_z = 0.0;   // polygon height range (both 0 = 2D, no height limit)
   Pose pose;                         // box/sphere center (box includes orientation)
   Vector3 size;                      // box: side lengths, sphere: x = radius
@@ -71,6 +71,8 @@ struct MapMarkers { Header header; std::vector<MapMarker> markers; std::vector<M
 |---|---|---|
 | `keepout` | costmap `keepout_filter` | No entry |
 | `speed` | costmap `speed_filter` → controller | At most `properties.speed_limit` (m/s) |
+
+A zone with `shape: path` is a line (a road or lane centre line) through its `polygon` points. It has no inside: `zone_contains` is always false and `zone_footprint` is empty, so it is not used for keepout or speed areas.
 
 ### Service behavior
 

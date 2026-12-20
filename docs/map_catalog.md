@@ -191,6 +191,7 @@ Saves write to a temporary file (`.tmp`) and rename it — if power is lost mid-
 | `map_list_topic` | string | `"map_list"` | | |
 | `map_name_topic` | string | `"map_name"` | | |
 | `map_status_topic` | string | `"map_status"` | | |
+| `map_ids_topic` | string | `"map_ids"` | | Topic for the origin and id of every map (see "Map ids") |
 | `cartographer_node` | string | `"cartographer_node"` | | Node whose mode is switched |
 | `map_marker` | string | `"map_marker"` | | Marker node name (`""` = don't link) |
 | `start_marker_role` | string | `"start"` | | Start marker `role` (`""` = off) |

@@ -64,8 +64,9 @@ if(SRF_MAP_BUILD_TESTS)
     tests/test_map_marker.cpp
     tests/test_map_nodes.cpp
     tests/test_map_catalog_markers.cpp
+    tests/test_viz_parsers.cpp
     ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
-  target_include_directories(srf_map_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests)
+  target_include_directories(srf_map_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/viz/core)
   target_link_libraries(srf_map_tests PRIVATE srf_map::srf_map)
   target_compile_options(srf_map_tests PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME srf_map_tests COMMAND srf_map_tests)

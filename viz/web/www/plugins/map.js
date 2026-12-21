@@ -267,7 +267,7 @@ function initMapPicker() {
   }
   setInterval(render, 1500);
 
-  // 왼쪽 아래 로봇 줄: 그 로봇이 지금 보는 지도 + "기준으로 보기" (그 로봇의 지도를 바닥으로)
+  // 왼쪽 아래 로봇 줄: 그 로봇이 지금 보는 지도 (바닥 지도와 같은가). 기준 ★ 은 헤더가 고른다
   const robotMapValue = (origin) => {
     const name = loaded.get(origin);
     const mapIds = name ? ids.get(origin)?.[name] : null;
@@ -283,11 +283,7 @@ function initMapPicker() {
     // 바닥 지도와 같은가: base = 바닥이 이 로봇의 지도, same = 같은 지도 (origin · id), other = 다른 지도 (좌표가 어긋날 수 있다)
     const tone = choice.kind === 'own' ? '' : select.value === value ? (choice.kind === 'live' ? 'base' : 'same') : 'other';
     const note = (name ? `${name}${mapIds?.id ? ` · ${short(mapIds.origin)}/${short(mapIds.id)}` : ''}` : 'SLAM 중 (live)') + (tone === 'other' ? ' · 다른 지도' : '');
-    return {
-      note,
-      tone,
-      action: { label: '기준', title: '이 로봇이 지금 보는 지도를 바닥 지도로', run: () => { select.value = value; select.dispatchEvent(new Event('change')); } },
-    };
+    return { note, tone };
   });
 
   // 저장된 지도 (map.pgm + map.yaml) 를 그 로봇에서 조각으로 받아 OccupancyGrid 모양으로 (map_catalog/get_map_image 를 map/image 로)
@@ -346,7 +342,7 @@ function initMapPicker() {
   });
   // 구독은 맨 끝에서: 지난 값을 바로 주므로 위의 함수 · 변수가 다 준비된 뒤여야 한다
   host.onTopic('map_list', (m, origin) => { lists.set(origin || '', String(m.data || '').split('\n').filter(Boolean)); render(); }, { allOrigins: true });
-  host.onTopic('map_ids', (m, origin) => { try { ids.set(origin || '', JSON.parse(String(m.data || '{}'))); } catch { /* 옛 로봇 */ } render(); }, { allOrigins: true });
+  host.onTopic('map_ids', (m, origin) => { try { ids.set(origin || '', JSON.parse(String(m.data || '{}'))); } catch { /* 깨진 JSON */ } render(); }, { allOrigins: true });
   host.onTopic('map_name', (m, origin) => { loaded.set(origin || '', String(m.data || '')); apply(); }, { allOrigins: true });
   render();
 }

@@ -132,6 +132,13 @@ SRF_TEST(map_catalog_copies_map_files_in_chunks) {
   const auto bytes = srf_engine::base64::decode(back["data"].as_string());
   CHECK(bytes.has_value());
   CHECK_EQ(content, std::string(bytes->begin(), bytes->end()));
+  CHECK(put("robot1-room", "keyframe_clouds.bin", 0, content, true)["ok"].as_bool());  // 3D 재료: 이 이름 그대로만
+  get["file"] = "keyframe_clouds.bin";
+  CHECK_EQ(static_cast<std::int64_t>(content.size()), call("map_catalog/get_map_file", get)["total"].as_int(0));
+  for (const char* file : {"keyframe_clouds.bin.tmp", "../robot1-room/keyframe_clouds.bin", "sub/keyframe_clouds.bin"}) {
+    get["file"] = file;
+    CHECK(!call("map_catalog/get_map_file", get)["ok"].as_bool(true));
+  }
   CHECK(!put("robot1-room", "../evil", 0, "x", true)["ok"].as_bool());
   CHECK(!put("../evil", "map.pgm", 0, "x", true)["ok"].as_bool());
 }
@@ -189,7 +196,9 @@ SRF_TEST(map_catalog_gives_every_map_an_origin_and_an_id) {
   fork["pgm"] = "";
   fork["total"] = 0;
   fork["yaml"] = yaml;
+  std::ofstream(directory / "a" / "keyframe_clouds.bin") << "clouds";
   call("map_catalog/put_map_image", fork);
+  CHECK(fs::exists(directory / "a2" / "keyframe_clouds.bin") && fs::file_size(directory / "a2" / "keyframe_clouds.bin") == 6);  // 3D 재료도 따라간다 (하드 링크)
   const auto forked = ids_of("a2");
   CHECK_EQ(a.first, forked.first);
   CHECK(forked.second != edited.second);

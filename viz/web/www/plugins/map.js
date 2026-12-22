@@ -127,9 +127,9 @@ function draw3dMapPoints(given) {
   }
 }
 
-export function init(viewerHost) {
+export function init(viewerHost, entry) {
   bindHost(viewerHost);
-  initSurface(viewerHost);
+  initSurface(viewerHost, entry?.options);
   const visible = () => {
     const slam = host.latest('slam_status');
     if (!slam || typeof slam.data !== 'string') return true;  // SLAM 이 없는 구성: 받은 지도를 그대로
@@ -155,7 +155,7 @@ export function init(viewerHost) {
 }
 
 // ---- 여러 로봇을 한 지도 위에: 2D · 3D 오른쪽 아래 "지도" 고르기 ----
-// 바닥에 깔 지도 하나를 고른다 → 체크한 로봇들 (TF · 모델) 이 그 위에 그려진다. 지도 = 로봇들의 저장된 지도 (map_list · map_ids) + 지금 지도 (live).
+// 바닥에 깔 지도 하나를 고른다 → 체크한 로봇들 (TF · 모델) 이 그 위에 그려진다. 지도 = 로봇들의 저장된 지도 (map_list: [{name, origin, id}]) + 지금 지도 (live).
 //   맨 위 "공통": origin · id 가 같은 지도 (같은 내용) 를 가진 로봇이 둘 이상이면 한 줄로 묶는다.
 //   그 지도를 불러와 쓰는 로봇이 있으면 그 로봇의 지도 (map 토픽) 를, 아무도 안 쓰면 저장된 지도 (map.pgm) 를 받아 와 그린다.
 //   shortcut: 로봇마다 map 좌표가 같다고 본다 (같은 지도를 불러와 localization 한 로봇끼리만 맞는다), 받아 온 저장 지도는 2D 칸만 (3D 표면 없음)
@@ -341,8 +341,14 @@ function initMapPicker() {
     draw3d: in3d(() => { if (host.mapSource?.() === 'static' && fetched) draw3dMapPoints(fetched.grid); }),
   });
   // 구독은 맨 끝에서: 지난 값을 바로 주므로 위의 함수 · 변수가 다 준비된 뒤여야 한다
-  host.onTopic('map_list', (m, origin) => { lists.set(origin || '', String(m.data || '').split('\n').filter(Boolean)); render(); }, { allOrigins: true });
-  host.onTopic('map_ids', (m, origin) => { try { ids.set(origin || '', JSON.parse(String(m.data || '{}'))); } catch { /* 깨진 JSON */ } render(); }, { allOrigins: true });
+  host.onTopic('map_list', (m, origin) => {
+    let maps;
+    try { maps = JSON.parse(String(m.data || '[]')); } catch { return; }  // 깨진 JSON
+    if (!Array.isArray(maps)) return;
+    lists.set(origin || '', maps.map((map) => map.name).filter(Boolean));
+    ids.set(origin || '', Object.fromEntries(maps.map((map) => [map.name, { origin: map.origin, id: map.id }])));
+    render();
+  }, { allOrigins: true });
   host.onTopic('map_name', (m, origin) => { loaded.set(origin || '', String(m.data || '')); apply(); }, { allOrigins: true });
   render();
 }

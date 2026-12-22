@@ -44,6 +44,7 @@ sequenceDiagram
 4. **Result codes**: file missing → 1, `MapIoError` → 2, any other exception → 255, success → 0.
 5. **Unload**: `unload_map` publishes an empty 0×0 map (resolution 0.05) on the same topic. Subscribers treat size 0 as "no map".
 6. **3D map**: on load, `surface.ply` next to the yaml is read and published as one `PointCloud2` on `loaded_surface_topic` (latched). If there is none, or on unload, an empty cloud is published so the previous map's 3D does not remain. A failed read only logs a warning. A network frame is limited to 32 MiB (srf-engine `kMaxFrame`).
+7. **Faces of the 3D map**: if `surface.ply` has faces (cartographer adds them on save, see its `map_mesh_memory_mb`), they go out as `nvblox_msgs/Mesh` messages on `loaded_mesh_topic`: about 2 MB each, one every 0.1 s, `clear` set on the first only and `seq` counting up. So a viewer can draw surfaces on a robot without a reconstruction node. Filled faces (`property uchar filled`) have colour alpha 0.4, the others 0.9. The file is read only while someone subscribes. Everything is sent again from the start when a subscriber joins, when `<node>/resend_mesh` (`std_srvs/Trigger`) is called, and when the file changes after loading (cartographer finishes the faces in the background). A map without faces, or `unload_map`, sends an empty mesh with `clear`. Vertices that only belong to faces are not part of `loaded_surface_topic`, so they never become costmap obstacles.
 
 ## Interface
 
@@ -53,6 +54,7 @@ sequenceDiagram
 |---|---|---|---|---|
 | Out | value of `topic_name` (default `map`) | `nav_msgs/OccupancyGrid` | `QOS_LATCHED` | Map |
 | Out | value of `loaded_surface_topic` (default `map_surface_loaded`) | `sensor_msgs/PointCloud2` | `QOS_LATCHED` | 3D map of the loaded map |
+| Out | value of `loaded_mesh_topic` (default `map_mesh_loaded`) | `nvblox_msgs/Mesh` | `QOS_KEEP_ALL` (subscribe with it too) | Faces of the loaded 3D map; empty with `clear` if it has none |
 
 ### Services
 
@@ -72,6 +74,8 @@ sequenceDiagram
 | `frame_id` | string | `"map"` | Map `header.frame_id` |
 | `maps_directory` | string | `""` | Base folder for relative paths |
 | `loaded_surface_topic` | string | `"map_surface_loaded"` | Topic for the loaded 3D map (read-only; `""` = not published) |
+| `loaded_mesh_topic` | string | `"map_mesh_loaded"` | Topic for the faces of the loaded 3D map (read-only; `""` = not published) |
+| `enable_map` · `enable_map_surface_loaded` · `enable_map_mesh_loaded` | bool | `true` | Publish that topic. Changeable at run time: nothing empty is sent when switched off (receivers would unload the map), and a map loaded meanwhile goes out when switched on |
 
 ## Example
 

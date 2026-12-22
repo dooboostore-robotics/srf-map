@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -31,10 +32,9 @@ namespace srf_map {
 // - <name>/unload_map (Empty): 지도만 내리고 폴더는 남긴다.
 // - <name>/set_slam_mode (String -> Bool): mapping/localization/idle 전환.
 //   CartographerNode의 mode 파라미터를 표준 set_parameters 서비스로 바꾼다.
-// - map_list (String, latch): maps_directory 아래 지도 이름들 (한 줄에 하나)
-// - map_name (String, latch): 지금 불러온 지도 이름. 없으면 빈 문자열
-// - map_ids (String JSON, latch): {"지도이름": {"origin": "...", "id": "..."}} — 폴더의 map.id.
+// - map_list (String JSON, latch): maps_directory 아래 지도들 [{"name": "...", "origin": "...", "id": "...", "mesh": false}, ...] 이름순 — origin · id 는 폴더의 map.id (없으면 ""), mesh = surface.ply 에 면이 있다.
 //   origin = 만들 때 정하고 안 바뀐다 (복사 · 편집해도 같은 계보), id = 저장 · 편집할 때마다 새로 쓴다. 복사하면 둘 다 따라간다
+// - map_name (String, latch): 지금 불러온 지도 이름. 없으면 빈 문자열
 // - map_status (String, latch): 마지막 결과
 // - 지도 마커(map_marker 노드)와 묶는다: 불러오면 <지도 폴더>/markers.yaml을 load, 저장하면 save,
 //   내리거나 지우면 clear. 파라미터 map_marker(기본 "map_marker", 빈 문자열이면 묶지 않음).
@@ -97,7 +97,6 @@ class MapCatalogNode final : public srf_engine::Node {
   srf_engine::Parameter<std::string> map_saver_;
   srf_engine::Parameter<std::string> map_list_topic_;
   srf_engine::Parameter<std::string> map_name_topic_;
-  srf_engine::Parameter<std::string> map_ids_topic_;  // {"지도이름": "id", ...} — 지도마다 유일한 id (같은 id = 같은 지도)
   srf_engine::Parameter<std::string> map_status_topic_;
   srf_engine::Parameter<std::string> cartographer_node_;
   srf_engine::Parameter<std::string> map_marker_;
@@ -141,6 +140,7 @@ class MapCatalogNode final : public srf_engine::Node {
   std::string loaded_name_;
   std::vector<std::string> names_;
   std::map<std::string, MapIds> ids_;  // 지도 이름 → map.id (origin · id)
+  std::set<std::string> meshes_;  // surface.ply 에 면이 있는 지도 (mutex_)
   std::string status_ = "no map loaded";
 };
 

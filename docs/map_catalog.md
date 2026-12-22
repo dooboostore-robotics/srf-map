@@ -76,22 +76,25 @@ maps_directory/            (current working directory if empty)
 │   ├── map.yaml
 │   ├── map.pgm
 │   ├── map.id             ← origin and id of this map (two lines); the id is renewed on every save / edit
-│   ├── surface.ply        ← the 3D map, written on save by map_saver and then overwritten at full density by cartographer's write_state
+│   ├── surface.ply        ← the 3D map, written on save by map_saver then overwritten at full density by cartographer's write_state, which also adds the faces in the background (`map_mesh_memory_mb`)
 │   ├── slam_state.bin     ← cartographer's visual landmarks (only with visual odometry)
+│   ├── keyframe_clouds.bin ← the cloud and sensor pose of every keyframe, for rebuilding the surface later (only when cartographer's `map_mesh_memory_mb` is set)
 │   └── markers.yaml       ← read and written by map_marker
 └── map_20261129_101500/   ← saving without a name uses a timestamp name
 ```
 
-- **List**: every `list_period` seconds, collects and sorts the names of folders under `maps_directory` that contain `map.yaml`, and publishes them on `map_list` (one per line) only when the list changes.
+- **List**: every `list_period` seconds, collects and sorts the names of folders under `maps_directory` that contain `map.yaml`, and publishes them on `map_list` only when the list changes: a JSON array sorted by name, `[{"name": "office", "origin": "…", "id": "…", "mesh": true}, …]` (`mesh`: its `surface.ply` has faces; `origin` · `id` are `""` for a map without an id, see "Map ids").
 - **Naming rules**: must be non-empty, not `.` or `..`, and contain no `/` or `\`. If a request comes with a suffix such as `office/map.yaml` (load, delete) or `office/map` (save), the suffix is stripped and only the name is used.
 
 ### Map ids (`map.id`)
 
-Every map folder has an **origin** and an **id** (16 hex digits each). A new map gets `origin = id`. A copy (`put_map_file`, or saving under a new name from another map) keeps the origin; saving or editing the map (`save_map`, `put_map_image`) renews the id. Two maps with the same origin and id are the same map — a viewer uses that to group robots that share a map. Published on `map_ids`; a map without `map.id` gets one on the next refresh.
+Every map folder has an **origin** and an **id** (16 hex digits each). A new map gets `origin = id`. A copy (`put_map_file`, or saving under a new name from another map) keeps the origin; saving or editing the map (`save_map`, `put_map_image`) renews the id. Two maps with the same origin and id are the same map — a viewer uses that to group robots that share a map. Published with each map in `map_list`; a map without `map.id` gets one on the next refresh.
 
 ### Copying a map between robots
 
-Robots are not connected to each other; a gateway reads a file from one (`get_map_file {name, file, offset}` → `{ok, total, data}`, base64, 256 KiB per call) and writes it to the other (`put_map_file {name, file, offset, data, last}`; written to a `.tmp` file and renamed on `last`). Allowed files: `map.yaml`, `map.pgm`, `map.id`, `markers.yaml`, `surface.ply`, `slam_state.bin`.
+Robots are not connected to each other; a gateway reads a file from one (`get_map_file {name, file, offset}` → `{ok, total, data}`, base64, 256 KiB per call) and writes it to the other (`put_map_file {name, file, offset, data, last}`; written to a `.tmp` file and renamed on `last`). Allowed files: `map.yaml`, `map.pgm`, `map.id`, `markers.yaml`, `surface.ply`, `slam_state.bin`, `keyframe_clouds.bin`. The reader decides which of them to ask for: the viewers' map copy leaves out `keyframe_clouds.bin` (tens to hundreds of MB), whose faces are already in `surface.ply`.
+
+Saving an edited map under a new name (`put_map_image` with `from`) also carries `keyframe_clouds.bin`, as a hard link so it takes no extra space. On a disk without hard links it is left behind.
 
 ### Per-service behavior
 
@@ -155,10 +158,9 @@ Saves write to a temporary file (`.tmp`) and rename it — if power is lost mid-
 
 | Direction | Name | Type | QoS | Description |
 |---|---|---|---|---|
-| Out | value of `map_list_topic` (default `map_list`) | `std_msgs/String` | `QOS_LATCHED` | Map names (newline-separated) |
+| Out | value of `map_list_topic` (default `map_list`) | `std_msgs/String` (JSON `[{name, origin, id, mesh}]`) | `QOS_LATCHED` | Every map with its origin and id, sorted by name (see "List", "Map ids") |
 | Out | value of `map_name_topic` (default `map_name`) | `std_msgs/String` | `QOS_LATCHED` | Current map name (`""` if none) |
 | Out | value of `map_status_topic` (default `map_status`) | `std_msgs/String` | `QOS_LATCHED` | Latest result |
-| Out | value of `map_ids_topic` (default `map_ids`) | `std_msgs/String` (JSON `{name: {origin, id}}`) | `QOS_LATCHED` | Origin and id of every map (see "Map ids") |
 | Out | `initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | `QOS_DEFAULT` | Start marker / restored pose |
 | In (with `state_file`) | `initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | `QOS_DEFAULT` | Pose recording |
 | In (with `state_file`) | `tf`, `tf_static` | `tf2_msgs/TFMessage` | `QOS_TF` / `QOS_TF_STATIC` | Pose tracking |
@@ -191,7 +193,6 @@ Saves write to a temporary file (`.tmp`) and rename it — if power is lost mid-
 | `map_list_topic` | string | `"map_list"` | | |
 | `map_name_topic` | string | `"map_name"` | | |
 | `map_status_topic` | string | `"map_status"` | | |
-| `map_ids_topic` | string | `"map_ids"` | | Topic for the origin and id of every map (see "Map ids") |
 | `cartographer_node` | string | `"cartographer_node"` | | Node whose mode is switched |
 | `map_marker` | string | `"map_marker"` | | Marker node name (`""` = don't link) |
 | `start_marker_role` | string | `"start"` | | Start marker `role` (`""` = off) |
@@ -204,6 +205,7 @@ Saves write to a temporary file (`.tmp`) and rename it — if power is lost mid-
 | `pose_save_distance` | double | `0.05` | > 0 | Save after moving this far (m) |
 | `pose_save_angle` | double | `3°` (0.0524 rad) | > 0 | Save after turning this far (rad) |
 | `pose_settle` | double | `5.0` | ≥ 0 | Pause pose recording after load or initialpose (s) |
+| `enable_map_list` · `enable_map_name` · `enable_map_status` · `enable_initialpose` | bool | `true` | | Publish that topic. Changeable at run time |
 
 ## Example
 

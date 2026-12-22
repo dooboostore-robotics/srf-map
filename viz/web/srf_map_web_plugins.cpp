@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "srf_engine/context.hpp"
@@ -13,13 +14,20 @@
 
 namespace srf_map::viz {
 
-MapWebPlugin::MapWebPlugin() : VizWebPlugin({"map", "Map", "/plugins/map.js"}) {}
+MapWebPlugin::MapWebPlugin(Map3dTopics topics)
+    : VizWebPlugin({"map", "Map", "/plugins/map.js", {{"points", topics.points}, {"mesh", topics.mesh}}}), topics_(std::move(topics)) {}
 
 void MapWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_www(SRF_MAP_VIZ_WEB_WWW);
   host.add_topic({"map", srf_engine::net::Kind::Grid, srf_engine::QOS_LATCHED});
-  host.add_topic({srf_engine::MAP_SURFACE_TOPIC_NAME, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // latch: 새로고침한 브라우저도 마지막 것을 받는다 (로봇이 서 있으면 다시 안 온다)  // 3D 지도 (3D 탭의 Live 3D · Loaded 3D — map_surface.js)
+  host.add_topic({topics_.points, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // latch: 새로고침한 브라우저도 마지막 것을 받는다 (로봇이 서 있으면 다시 안 온다)  // 3D 지도 (3D 탭의 Live 3D · Loaded 3D — map_surface.js)
   host.add_topic({srf_engine::MAP_SURFACE_LOADED_TOPIC_NAME, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // 재구성 노드가 없으면 불러온 3D 지도는 여기로만 온다
+  host.rpc().add("map/resend_mesh", [&context = host.context()](const srf_engine::Json& params, const srf_viz::web::WebRpc::Notify&) {
+    const auto response = context.services().call<srf_engine::msgs::TriggerRequest, srf_engine::msgs::TriggerResponse>(resend_service(params["topic"].as_string()), {});
+    srf_engine::Json result = srf_engine::Json::object();
+    result["ok"] = response.success;
+    return result;
+  });
 }
 
 MarkersWebPlugin::MarkersWebPlugin() : VizWebPlugin({"markers", "지도 마커 · 구역", "/plugins/markers.js"}) {}
@@ -115,9 +123,9 @@ void MarkersWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   });
 }
 
-void register_web_plugins(srf_viz::web::VizWebPluginRegistry& registry, const std::vector<std::string>& ids) {
+void register_web_plugins(srf_viz::web::VizWebPluginRegistry& registry, const std::vector<std::string>& ids, const Map3dTopics& topics) {
   for (const auto& id : ids) {
-    if (id == "map") registry.add(id, [] { return std::make_unique<MapWebPlugin>(); });
+    if (id == "map") registry.add(id, [topics] { return std::make_unique<MapWebPlugin>(topics); });
     if (id == "markers") registry.add(id, [] { return std::make_unique<MarkersWebPlugin>(); });
   }
 }

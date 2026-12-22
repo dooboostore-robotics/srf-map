@@ -389,6 +389,7 @@ MapMarkerNode::MapMarkerNode(Context& context, std::string name, std::map<std::s
       topic_name_(declare_parameter<std::string>("topic_name", std::string("map_markers"))),
       frame_id_(declare_parameter<std::string>("frame_id", std::string("map"))),
       autosave_(declare_parameter<bool>("autosave", true)) {
+  switch_topic(topic_name_.value(), {.parameter = "enable_map_markers", .warning = "그 뒤에 바꾼 금지 · 감속 구역이 주행에 가지 않는다 (전의 구역은 그대로 지켜진다)"});
   if (!file_.value().empty()) {
     current_file_ = file_.value();
     if (std::filesystem::exists(current_file_)) {

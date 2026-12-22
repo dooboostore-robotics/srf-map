@@ -15,11 +15,14 @@
 #include <fstream>
 #include <mutex>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
 
+#include "srf_engine/cloud_io.hpp"
 #include "srf_engine/qos.hpp"
+#include "srf_engine/keyframe_cloud_io.hpp"
 #include "srf_engine/math.hpp"
 #include "srf_engine/util/base64.hpp"
 #include "srf_engine/util/json.hpp"
@@ -89,8 +92,11 @@ MapCatalogNode::MapCatalogNode(srf_engine::Context& context, std::string name, s
   map_saver_ = declare_parameter<std::string>("map_saver", std::string("map_saver"));
   map_list_topic_ = declare_parameter<std::string>("map_list_topic", std::string("map_list"));
   map_name_topic_ = declare_parameter<std::string>("map_name_topic", std::string("map_name"));
-  map_ids_topic_ = declare_parameter<std::string>("map_ids_topic", std::string("map_ids"));
   map_status_topic_ = declare_parameter<std::string>("map_status_topic", std::string("map_status"));
+  switch_topic(map_list_topic_.value(), {.parameter = "enable_map_list"});
+  switch_topic(map_name_topic_.value(), {.parameter = "enable_map_name"});
+  switch_topic(map_status_topic_.value(), {.parameter = "enable_map_status"});
+  switch_topic("initialpose", {.warning = "지도를 불러와도 시작 위치를 위치 추정에 알리지 않는다"});
   cartographer_node_ =
       declare_parameter<std::string>("cartographer_node", std::string("cartographer_node"));
   map_marker_ = declare_parameter<std::string>("map_marker", std::string("map_marker"));
@@ -385,6 +391,7 @@ std::string MapCatalogNode::status() const {
 void MapCatalogNode::refresh() {
   std::vector<std::string> found;
   std::map<std::string, MapIds> ids;
+  std::set<std::string> meshes;
   std::error_code error;
   const auto base = directory();
   if (std::filesystem::exists(base, error)) {
@@ -404,6 +411,7 @@ void MapCatalogNode::refresh() {
           if (!write_map_ids(entry.path(), map_ids)) map_ids = {};
         }
         ids[entry.path().filename().string()] = map_ids;
+        if (srf_engine::ply_has_faces((entry.path() / "surface.ply").string())) meshes.insert(entry.path().filename().string());
       }
     }
   }
@@ -411,9 +419,10 @@ void MapCatalogNode::refresh() {
   bool changed = false;
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (found != names_ || ids != ids_) {
+    if (found != names_ || ids != ids_ || meshes != meshes_) {  // 면은 저장한 뒤에 더해진다 (cartographer 가 뒤에서 만든다)
       names_ = found;
       ids_ = ids;
+      meshes_ = meshes;
       changed = true;
     }
   }
@@ -423,30 +432,20 @@ void MapCatalogNode::refresh() {
 }
 
 void MapCatalogNode::publish_list() {
-  std::vector<std::string> names;
+  srf_engine::Json list = srf_engine::Json::array();  // [{name, origin, id, mesh}, ...] 이름순 (names_ 가 정렬돼 있다)
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    names = names_;
-  }
-  std::ostringstream text;
-  for (std::size_t index = 0; index < names.size(); ++index) {
-    if (index != 0) {
-      text << '\n';
-    }
-    text << names[index];
-  }
-  publish(map_list_topic_.value(), srf_engine::msgs::String{text.str()}, srf_engine::QOS_LATCHED);
-  srf_engine::Json ids = srf_engine::Json::object();
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    for (const auto& [name, map_ids] : ids_) {
+    for (const auto& name : names_) {
+      const auto found = ids_.find(name);
       srf_engine::Json one = srf_engine::Json::object();
-      one["origin"] = map_ids.origin;
-      one["id"] = map_ids.id;
-      ids[name] = std::move(one);
+      one["name"] = name;
+      one["origin"] = found == ids_.end() ? std::string() : found->second.origin;
+      one["id"] = found == ids_.end() ? std::string() : found->second.id;
+      one["mesh"] = meshes_.count(name) != 0;
+      list.push(std::move(one));
     }
   }
-  publish(map_ids_topic_.value(), srf_engine::msgs::String{ids.dump()}, srf_engine::QOS_LATCHED);
+  publish(map_list_topic_.value(), srf_engine::msgs::String{list.dump()}, srf_engine::QOS_LATCHED);
 }
 
 void MapCatalogNode::publish_map_name() {
@@ -646,12 +645,12 @@ srf_engine::msgs::String MapCatalogNode::on_get_image(const srf_engine::msgs::St
 namespace {
 // 지도 폴더에서 주고받는 파일 (이 이름만 — 다른 경로로 새지 않게)
 bool map_file_allowed(const std::string& file) {
-  for (const char* allowed : {"map.yaml", "map.pgm", "map.id", "markers.yaml", "surface.ply", "slam_state.bin"}) {
+  for (const char* allowed : {"map.yaml", "map.pgm", "map.id", "markers.yaml", "surface.ply", "slam_state.bin", srf_engine::KEYFRAME_CLOUDS_FILE_NAME}) {
     if (file == allowed) return true;
   }
   return false;
 }
-constexpr std::size_t kMapFileChunk = 256 * 1024;  // base64 로 1/3 늘어도 프레임 한도 (4 MiB) 아래
+constexpr std::int64_t kMapFileChunk = 256 * 1024;  // base64 로 1/3 늘어도 프레임 한도 (4 MiB) 아래
 }  // namespace
 
 // {name, file, offset} → {ok, total, data (base64, 최대 256 KiB)}. 없는 파일은 ok=false (선택 파일이면 받는 쪽이 건너뛴다)
@@ -662,13 +661,18 @@ srf_engine::msgs::String MapCatalogNode::on_get_file(const srf_engine::msgs::Str
   if (!safe_name(name) || !map_file_allowed(file) || !std::filesystem::exists(directory() / name / file)) {
     return srf_engine::msgs::String{json_reply(false, "없다: " + name + "/" + file)};
   }
-  const std::string bytes = read_file(directory() / name / file);
-  const auto offset = std::min<std::size_t>(static_cast<std::size_t>(params["offset"].as_int(0)), bytes.size());
-  const auto count = std::min(kMapFileChunk, bytes.size() - offset);
+  std::ifstream in(directory() / name / file, std::ios::binary | std::ios::ate);
+  const auto total = static_cast<std::int64_t>(in.tellg());
+  if (total < 0) return srf_engine::msgs::String{json_reply(false, "못 읽는다: " + name + "/" + file)};
+  const auto offset = std::clamp<std::int64_t>(params["offset"].as_int(0), 0, total);
+  std::vector<std::uint8_t> bytes(static_cast<std::size_t>(std::min(kMapFileChunk, total - offset)));  // 그 조각만 읽는다: 면까지 든 surface.ply 는 수십 MB 라 조각마다 통째로 읽으면 느리다
+  in.seekg(offset);
+  in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  if (!in) return srf_engine::msgs::String{json_reply(false, "못 읽는다: " + name + "/" + file)};
   srf_engine::Json reply = srf_engine::Json::object();
   reply["ok"] = true;
-  reply["total"] = static_cast<std::int64_t>(bytes.size());
-  reply["data"] = srf_engine::base64::encode(reinterpret_cast<const std::uint8_t*>(bytes.data()) + offset, count);
+  reply["total"] = total;
+  reply["data"] = srf_engine::base64::encode(bytes.data(), bytes.size());
   return srf_engine::msgs::String{reply.dump()};
 }
 
@@ -754,6 +758,10 @@ srf_engine::msgs::String MapCatalogNode::on_put_image(const srf_engine::msgs::St
           std::filesystem::copy_file(directory() / from / file, dir / file, std::filesystem::copy_options::overwrite_existing);
         }
       }
+      // 3D 재료 (수십 ~ 수백 MB): 편집은 2D 칸만 고쳐 좌표계가 그대로라 새 지도의 것이기도 하다. 자리를 두 번 쓰지 않게 하드 링크로 —
+      //   쓰는 쪽이 늘 새 파일로 바꿔 끼우니 한쪽을 다시 저장해도 다른 쪽은 그대로다. 링크가 안 되는 디스크면 두고 간다 (점 · 면은 surface.ply 에 있다)
+      std::error_code no_link;
+      std::filesystem::create_hard_link(directory() / from / srf_engine::KEYFRAME_CLOUDS_FILE_NAME, dir / srf_engine::KEYFRAME_CLOUDS_FILE_NAME, no_link);
     }
     const auto write = [&dir](const char* file, const std::string& content) {
       const auto tmp = dir / (std::string(file) + ".tmp");

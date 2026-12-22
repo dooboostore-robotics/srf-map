@@ -1,174 +1,140 @@
 #include "map_surface_plugin.hpp"
 
 #include <QCheckBox>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QPointer>
 #include <QHBoxLayout>
-#include <QImage>
-#include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
 #include <QTimer>
 #include <QVBoxLayout>
-#include <QWheelEvent>
 
 #include <algorithm>
-#include <cmath>
+#include <array>
+#include <memory>
 #include <mutex>
+#include <optional>
+#include <string>
+#include <utility>
 
 #include "srf_engine/msgs.hpp"
+#include "srf_engine/msgs/nvblox_msgs.hpp"
 #include "srf_engine/qos.hpp"
+#include "srf_viz/core/block_mesh.hpp"
+#include "srf_viz/qt/background.hpp"
+#include "srf_viz/qt/point_cloud_view.hpp"
 #include "srf_viz/qt/scene_view.hpp"
+#include "srf_viz/qt/topic_picker.hpp"
 #include "srf_viz/qt/viz_model.hpp"
-#include "core/surface_decode.hpp"
 
 namespace srf_map::viz {
 
 using namespace srf_viz::qt;
+using srf_viz::core::BlockMesh;
+using srf_viz::core::ColorPoints;
+using srf_viz::core::decode_points;
 namespace msgs = srf_engine::msgs;
 
 namespace {
 
+constexpr std::size_t kLive = 0, kLoaded = 1;  // PointCloudView 의 층
+
 // 구독 스레드가 푼 점 · 화면이 같이 본다.
 struct Surface {
   std::mutex mutex;
-  std::array<SurfacePoints, 2> live;  // [0] 지금 쌓은 것 [1] map_surface 안의 불러온 점
-  SurfacePoints loaded;               // map_surface_loaded
-  bool dirty = false;
+  std::array<ColorPoints, 2> live;  // [0] 지금 쌓은 것 [1] map_surface 안의 불러온 점
+  ColorPoints loaded;               // map_surface_loaded
+  BlockMesh live_mesh, loaded_mesh;  // 재구성 노드의 메시 · map_mesh_loaded
+  std::string map_list;  // map_catalog: 저장된 지도들 · 지금 불러온 지도
+  std::optional<std::string> map_name;
+  bool dirty = false, mesh_dirty = false;
 };
 
-class SurfaceView final : public QWidget {
- public:
-  SurfaceView(std::shared_ptr<Surface> surface, QWidget* scene) : surface_(std::move(surface)), scene_(scene) {
-    setMinimumSize(320, 240);
-    auto* timer = new QTimer(this);
-    connect(timer, &QTimer::timeout, this, [this] {
-      std::lock_guard<std::mutex> lock(surface_->mutex);
-      if (!surface_->dirty) return;
-      surface_->dirty = false;
-      // 불러온 지도: map_surface_loaded 가 비지 않으면 그것, 아니면 map_surface 안의 표시된 점 (web 과 같다)
-      loaded_ = surface_->loaded.count() ? surface_->loaded : surface_->live[1];
-      live_ = surface_->live[0];
-      if (!fitted_ && (live_.count() || loaded_.count())) fit();
-      update();
-      if (in_scene) scene_->update();
-    });
-    timer->start(200);
-  }
-
-  bool show_live = true, show_loaded = true, in_scene = true;
-
-  // 메인 3D 장면에 겹쳐 그리기 (web 'Live 3D' · 'Loaded 3D' 도구). 색을 4비트로 묶어 묶음마다 한 번 그린다 (web CPU 길과 같다).
-  // shortcut: 장면에는 최대 kScenePoints 점만 (stride) — SceneView 가 CPU QPainter 라 점마다 투영이 든다, 코어에 점 묶음 그리기가 생기면 다 그린다.
-  void draw_scene(QPainter& painter, const std::function<std::optional<QPointF>(double, double, double)>& at) const {
-    if (!in_scene) return;
-    constexpr std::size_t kScenePoints = 30000;
-    const std::size_t total = (show_live ? live_.count() : 0) + (show_loaded ? loaded_.count() : 0);
-    if (total == 0) return;
-    const std::size_t stride = std::max<std::size_t>(1, total / kScenePoints);
-    QHash<std::uint32_t, QVector<QPointF>> buckets;
-    const auto add = [&](const SurfacePoints& s) {
-      for (std::size_t i = 0; i < s.count(); i += stride) {
-        if (const auto p = at(s.xyz[i * 3], s.xyz[i * 3 + 1], s.xyz[i * 3 + 2])) buckets[s.rgb[i] & 0xf0f0f0u].push_back(*p);
-      }
-    };
-    if (show_loaded) add(loaded_);
-    if (show_live) add(live_);
-    for (auto it = buckets.cbegin(); it != buckets.cend(); ++it) {
-      painter.setPen(QPen(QColor::fromRgb(it.key() | 0x080808u), 2));
-      painter.drawPoints(it.value().constData(), static_cast<int>(it.value().size()));
+// 메인 3D 장면에 점으로 겹쳐 그리기 (web 'Live 3D' · 'Loaded 3D' 도구). 색을 4비트로 묶어 묶음마다 한 번 그린다 (web CPU 길과 같다).
+// shortcut: 장면에는 최대 kScenePoints 점만 (stride) — SceneView 가 CPU QPainter 라 점마다 투영이 든다, 코어에 점 묶음 그리기가 생기면 다 그린다.
+void draw_scene_points(const PointCloudView& view, QPainter& painter, const std::function<std::optional<QPointF>(double, double, double)>& at) {
+  constexpr std::size_t kScenePoints = 30000;
+  std::size_t total = 0;
+  for (const std::size_t layer : {kLoaded, kLive}) total += view.layer_visible(layer) ? view.layer(layer).count() : 0;
+  if (total == 0) return;
+  const std::size_t stride = std::max<std::size_t>(1, total / kScenePoints);
+  QHash<std::uint32_t, QVector<QPointF>> buckets;
+  for (const std::size_t layer : {kLoaded, kLive}) {
+    if (!view.layer_visible(layer)) continue;
+    const ColorPoints& s = view.layer(layer);
+    for (std::size_t i = 0; i < s.count(); i += stride) {
+      if (const auto p = at(s.xyz[i * 3], s.xyz[i * 3 + 1], s.xyz[i * 3 + 2])) buckets[s.rgb[i] & 0xf0f0f0u].push_back(*p);
     }
   }
-
-  void fit() {
-    const SurfacePoints& any = loaded_.count() ? loaded_ : live_;
-    if (!any.count()) return;
-    float lo[3] = {1e30F, 1e30F, 1e30F}, hi[3] = {-1e30F, -1e30F, -1e30F};
-    for (std::size_t i = 0; i < any.count(); i += std::max<std::size_t>(1, any.count() / 20000))
-      for (int a = 0; a < 3; ++a) { lo[a] = std::min(lo[a], any.xyz[i * 3 + a]); hi[a] = std::max(hi[a], any.xyz[i * 3 + a]); }
-    for (int a = 0; a < 3; ++a) target_[a] = (lo[a] + hi[a]) / 2;
-    distance_ = std::max({hi[0] - lo[0], hi[1] - lo[1], 1.0F}) * 1.3;
-    fitted_ = true;
-    update();
+  for (auto it = buckets.cbegin(); it != buckets.cend(); ++it) {
+    painter.setPen(QPen(QColor::fromRgb(it.key() | 0x080808u), 2));
+    painter.drawPoints(it.value().constData(), static_cast<int>(it.value().size()));
   }
-
- protected:
-  void paintEvent(QPaintEvent*) override {
-    QImage image(size(), QImage::Format_RGB32);
-    image.fill(QColor(18, 20, 26));
-    std::vector<float> depth_buffer(static_cast<std::size_t>(width()) * height(), 1e30F);
-    const double cy = std::cos(yaw_), sy = std::sin(yaw_), cp = std::cos(pitch_), sp = std::sin(pitch_);
-    const double base = std::min(width(), height()) * 0.95;
-    const auto draw = [&](const SurfacePoints& s) {
-      const std::size_t stride = std::max<std::size_t>(1, s.count() / 400000);  // 그리는 점 수 상한
-      for (std::size_t i = 0; i < s.count(); i += stride) {
-        const double dx = s.xyz[i * 3] - target_[0], dy = s.xyz[i * 3 + 1] - target_[1], z = s.xyz[i * 3 + 2] - target_[2];
-        const double rx = cy * dx + sy * dy, ry = -sy * dx + cy * dy;
-        const double depth = ry * sp - z * cp + distance_;
-        if (depth <= 0.08) continue;
-        const double scale = base / depth;
-        const int px = static_cast<int>(width() * 0.5 + rx * scale), py = static_cast<int>(height() * 0.56 - (ry * cp + z * sp) * scale);
-        if (px < 0 || py < 0 || px >= width() - 1 || py >= height() - 1) continue;
-        for (int oy = 0; oy < 2; ++oy)
-          for (int ox = 0; ox < 2; ++ox) {
-            float& d = depth_buffer[static_cast<std::size_t>(py + oy) * width() + px + ox];
-            if (depth < d) { d = static_cast<float>(depth); image.setPixel(px + ox, py + oy, 0xff000000u | s.rgb[i]); }
-          }
-      }
-    };
-    if (show_loaded) draw(loaded_);
-    if (show_live) draw(live_);
-    QPainter painter(this);
-    painter.drawImage(0, 0, image);
-    painter.setPen(QColor(200, 210, 230));
-    painter.drawText(8, 16, QString("live %1 · loaded %2 점   (끌기 = 돌리기, 휠 = 확대)").arg(live_.count()).arg(loaded_.count()));
-  }
-  void mousePressEvent(QMouseEvent* e) override { last_ = e->pos(); }
-  void mouseMoveEvent(QMouseEvent* e) override {
-    yaw_ -= (e->pos().x() - last_.x()) * 0.01;
-    pitch_ = std::clamp(pitch_ - (e->pos().y() - last_.y()) * 0.01, 0.0, 1.45);  // 0 = 위에서 내려다봄
-    last_ = e->pos();
-    update();
-  }
-  void wheelEvent(QWheelEvent* e) override {
-    distance_ = std::clamp(distance_ * std::pow(0.9, e->angleDelta().y() / 120.0), 0.3, 500.0);
-    update();
-  }
-
- private:
-  std::shared_ptr<Surface> surface_;
-  QWidget* scene_;
-  SurfacePoints live_, loaded_;
-  double target_[3] = {0, 0, 0};
-  double yaw_ = 0.0, pitch_ = 0.9, distance_ = 8.0;
-  bool fitted_ = false;
-  QPoint last_;
-};
+}
 
 }  // namespace
 
-MapSurfacePlugin::MapSurfacePlugin() : VizPlugin({"map_surface", "3D map surface", "1.0", {"map_surface"}}) {}
+MapSurfacePlugin::MapSurfacePlugin(Map3dTopics topics) : VizPlugin({"map_surface", "3D map surface", "1.0", {"map_surface"}}), topics_(std::move(topics)) {}
 
 void MapSurfacePlugin::initialize(VizHost& host) {
   if (tab_ != nullptr) return;
   auto surface = std::make_shared<Surface>();
   VizModel& model = host.model();
-  model.node().subscribe<msgs::PointCloud2>(
-      srf_engine::MAP_SURFACE_TOPIC_NAME,
-      [surface, &model](const msgs::PointCloud2& cloud) {
-        if (!model.from_focus()) return;
-        auto parts = decode_surface(cloud);
-        if (!parts) return;
+  const auto listen_points = [surface, &model, subscription = std::make_shared<srf_engine::Subscription<msgs::PointCloud2>>()](const QString& topic) {
+    subscription->cancel();
+    *subscription = model.node().subscribe<msgs::PointCloud2>(
+        topic.toStdString(),
+        [surface, &model](const msgs::PointCloud2& cloud) {
+          if (!model.from_focus()) return;
+          auto parts = decode_points(cloud);
+          if (!parts) return;
+          std::lock_guard<std::mutex> lock(surface->mutex);
+          surface->live = std::move(*parts);
+          surface->dirty = true;
+        },
+        srf_engine::QOS_LATCHED);
+  };
+  // 면 하나를 넣는다. 전체 (clear) 는 잠그기 전에 만들어 화면을 세우지 않는다. 바뀐 블록이 빠졌으면 false
+  const auto take_mesh = [surface, &model](BlockMesh Surface::*into, const msgs::nvblox_msgs::Mesh& message) {
+    if (!model.from_focus()) return true;
+    BlockMesh fresh;
+    if (message.clear) fresh.apply(message);
+    std::lock_guard<std::mutex> lock(surface->mutex);
+    surface->mesh_dirty = true;
+    if (!message.clear) return ((*surface).*into).apply(message);
+    (*surface).*into = std::move(fresh);
+    return true;
+  };
+  // 바뀐 블록만, 여러 장으로 나뉘어 오므로 처음 · 빠졌을 때는 전체를 달라고 한다 (그 노드가 없으면 답이 없을 뿐이다). topic 이 비면 그만 받는다
+  const auto listen_to = [this, surface, take_mesh, &model](BlockMesh Surface::*into) {
+    return [this, surface, take_mesh, &model, into, subscription = std::make_shared<srf_engine::Subscription<msgs::nvblox_msgs::Mesh>>()](const QString& topic) {
+      subscription->cancel();
+      {
         std::lock_guard<std::mutex> lock(surface->mutex);
-        surface->live = std::move(*parts);
-        surface->dirty = true;
-      },
-      srf_engine::QOS_LATCHED);
+        ((*surface).*into).clear();
+        surface->mesh_dirty = true;
+      }
+      if (topic.isEmpty()) return;
+      auto resend = [this, &model, service = resend_service(topic.toStdString())] {
+        run_in_background(
+            this, [&model, service] { return model.node().call_service<msgs::TriggerRequest, msgs::TriggerResponse>(service, {}).success; }, [](std::optional<bool>, const std::string&) {});
+      };
+      *subscription = model.node().subscribe<msgs::nvblox_msgs::Mesh>(
+          topic.toStdString(),
+          [take_mesh, resend, into](const msgs::nvblox_msgs::Mesh& message) {
+            if (!take_mesh(into, message)) resend();
+          },
+          srf_engine::QOS_KEEP_ALL);
+      resend();
+    };
+  };
+  const auto listen_live = listen_to(&Surface::live_mesh), listen_loaded = listen_to(&Surface::loaded_mesh);
   model.node().subscribe<msgs::PointCloud2>(
       srf_engine::MAP_SURFACE_LOADED_TOPIC_NAME,
       [surface, &model](const msgs::PointCloud2& cloud) {
         if (!model.from_focus()) return;
-        auto parts = decode_surface(cloud);
+        auto parts = decode_points(cloud);
         if (!parts) return;
         std::lock_guard<std::mutex> lock(surface->mutex);
         surface->loaded = std::move((*parts)[0]);  // 모두 "불러온" 점이다 (색 표시 바이트가 없어 [0] 에 들어온다)
@@ -178,33 +144,110 @@ void MapSurfacePlugin::initialize(VizHost& host) {
       },
       srf_engine::QOS_LATCHED);
 
-  auto* view = new SurfaceView(surface, &host.scene());
-  const QPointer<SurfaceView> guard(view);
-  host.scene().add_overlay([guard](QPainter& painter, const std::function<std::optional<QPointF>(double, double, double)>& at) {
-    if (guard) guard->draw_scene(painter, at);
+  model.node().subscribe<msgs::String>("map_list", [surface, &model](const msgs::String& list) {
+    if (!model.from_focus()) return;
+    std::lock_guard<std::mutex> lock(surface->mutex);
+    surface->map_list = list.data;
+  }, srf_engine::QOS_LATCHED);
+  model.node().subscribe<msgs::String>("map_name", [surface, &model](const msgs::String& name) {
+    if (!model.from_focus()) return;
+    std::lock_guard<std::mutex> lock(surface->mutex);
+    surface->map_name = name.data;
+  }, srf_engine::QOS_LATCHED);
+
+  auto* view = new PointCloudView();
+  auto* timer = new QTimer(view);
+  QObject::connect(timer, &QTimer::timeout, view, [view, surface] {
+    std::lock_guard<std::mutex> lock(surface->mutex);
+    if (std::exchange(surface->mesh_dirty, false)) {
+      view->set_layer_painted(kLive, !surface->live_mesh.empty());
+      view->set_layer_painted(kLoaded, !surface->loaded_mesh.empty());
+      view->refresh();
+    }
+    if (!std::exchange(surface->dirty, false)) return;
+    // 불러온 지도: map_surface_loaded 가 비지 않으면 그것, 아니면 map_surface 안의 표시된 점 (web 과 같다)
+    view->set_layer(kLoaded, surface->loaded.count() ? surface->loaded : surface->live[1]);
+    view->set_layer(kLive, surface->live[0]);
+    view->set_caption(QString("live %1 · loaded %2 점").arg(view->layer(kLive).count()).arg(view->layer(kLoaded).count()));
+  });
+  timer->start(200);
+  view->set_painter([view, surface](const srf_viz::core::ScreenMatrix& screen, srf_viz::core::PointCanvas& canvas) {
+    if (view->style_name() != "Mesh") return;
+    std::lock_guard<std::mutex> lock(surface->mutex);
+    if (view->layer_visible(kLoaded)) surface->loaded_mesh.draw(screen, canvas);
+    if (view->layer_visible(kLive)) surface->live_mesh.draw(screen, canvas);
+  });
+  auto in_scene = std::make_shared<bool>(true);
+  const QPointer<PointCloudView> guard(view);
+  host.scene().add_overlay([guard, in_scene](QPainter& painter, const std::function<std::optional<QPointF>(double, double, double)>& at) {
+    if (guard && *in_scene && !guard->solid_ready()) draw_scene_points(*guard, painter, at);
+  });
+  // 상자 · 면은 뒤를 다 가리므로 경로 · 로봇 아래에
+  host.scene().add_underlay([guard, in_scene, scene = &host.scene()](QPainter& painter, const QMatrix4x4& map_to_clip) {
+    if (guard && *in_scene && guard->solid_ready()) guard->draw_solid_in(painter, map_to_clip, scene->size());
   });
   tab_ = new QWidget();
   auto* box = new QVBoxLayout(tab_);
   auto* bar = new QHBoxLayout();
   auto* live = new QCheckBox("Live 3D (지금 쌓은 것)", tab_);
   auto* loaded = new QCheckBox("Loaded 3D (불러온 지도)", tab_);
-  auto* in_scene = new QCheckBox("3D 화면에도", tab_);
-  in_scene->setToolTip("메인 3D 장면에 겹쳐 그린다 (web 의 Live 3D · Loaded 3D 도구)");
-  in_scene->setChecked(true);
+  auto* also = new QCheckBox("3D 화면에도", tab_);
+  also->setToolTip("메인 3D 장면에 겹쳐 그린다 (web 의 Live 3D · Loaded 3D 도구)");
+  also->setChecked(true);
   auto* fit = new QPushButton("맞춤", tab_);
   live->setChecked(true);
   loaded->setChecked(true);
   bar->addWidget(live);
   bar->addWidget(loaded);
-  bar->addWidget(in_scene);
+  bar->addWidget(also);
+  bar->addWidget(view->style_controls("map_surface", {"Points", "Boxes", "Mesh"}));
   bar->addWidget(fit);
   bar->addStretch();
+  auto* topics = new QHBoxLayout();
+  auto* points = new TopicPicker(model, {"점", "sensor_msgs/PointCloud2", QString::fromStdString(topics_.points), "map.points"}, tab_);
+  auto* mesh = new TopicPicker(model, {"면", "nvblox_msgs/Mesh", QString::fromStdString(topics_.mesh), "map.mesh"}, tab_);
+  auto* loaded_mesh = new TopicPicker(model, {"불러온 면", "nvblox_msgs/Mesh", srf_engine::MAP_MESH_LOADED_TOPIC_NAME, "map.mesh_loaded"}, tab_);
+  topics->addWidget(points, 1);
+  topics->addWidget(mesh, 1);
+  topics->addWidget(loaded_mesh, 1);
+  QObject::connect(points, &TopicPicker::changed, view, [surface, listen_points](const QString& topic) {
+    {
+      std::lock_guard<std::mutex> lock(surface->mutex);
+      surface->live = {};
+      surface->dirty = true;
+    }
+    listen_points(topic);
+  });
+  // 면은 Mesh 를 고른 동안만 받는다: 받는 쪽이 있으면 재구성 노드는 면을 만들고 (CPU), map_server 는 지도의 면 전체 (수십 MB) 를 보낸다.
+  //   면이 있는지는 받지 않고 안다: 내는 토픽의 목록 · map_list 의 "mesh" 칸. 모르면 고를 수 있고, 골라서 4 초 안에 안 오면 까닭을 적고 점으로 보인다 (web 과 같다)
+  const auto wanted = std::make_shared<QElapsedTimer>();
+  const auto listen_meshes = [view, mesh, loaded_mesh, listen_live, listen_loaded, wanted] {
+    const bool on = view->style_name() == "Mesh";
+    if (on) wanted->start();
+    else wanted->invalidate();
+    listen_live(on ? mesh->topic() : QString());
+    listen_loaded(on ? loaded_mesh->topic() : QString());
+  };
+  QObject::connect(view, &PointCloudView::style_changed, view, listen_meshes);
+  QObject::connect(mesh, &TopicPicker::changed, view, listen_meshes);
+  QObject::connect(loaded_mesh, &TopicPicker::changed, view, listen_meshes);
+  QObject::connect(timer, &QTimer::timeout, view, [view, surface, mesh, loaded_mesh, wanted] {
+    std::lock_guard<std::mutex> lock(surface->mutex);
+    bool none = mesh->available() == false && (loaded_mesh->available() == false || (surface->map_name && saved_mesh(surface->map_list, *surface->map_name) == false));
+    if (wanted->isValid()) {
+      none = wanted->elapsed() > 4000 && surface->live_mesh.empty() && surface->loaded_mesh.empty();
+    }
+    view->disable_style("Mesh", none ? kNoMesh : "");
+  });
+  listen_points(points->topic());
+  if (view->style_name() == "Mesh") listen_meshes();
   box->addLayout(bar);
+  box->addLayout(topics);
   box->addWidget(view, 1);
   QWidget* scene = &host.scene();
-  QObject::connect(live, &QCheckBox::toggled, view, [view, scene](bool on) { view->show_live = on; view->update(); scene->update(); });
-  QObject::connect(loaded, &QCheckBox::toggled, view, [view, scene](bool on) { view->show_loaded = on; view->update(); scene->update(); });
-  QObject::connect(in_scene, &QCheckBox::toggled, view, [view, scene](bool on) { view->in_scene = on; scene->update(); });
+  QObject::connect(live, &QCheckBox::toggled, view, [view, scene](bool on) { view->set_layer_visible(kLive, on); scene->update(); });
+  QObject::connect(loaded, &QCheckBox::toggled, view, [view, scene](bool on) { view->set_layer_visible(kLoaded, on); scene->update(); });
+  QObject::connect(also, &QCheckBox::toggled, view, [in_scene, scene](bool on) { *in_scene = on; scene->update(); });
   QObject::connect(fit, &QPushButton::clicked, view, [view] { view->fit(); });
   host.add_tab(tab_, "3D 지도");
 }

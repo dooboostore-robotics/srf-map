@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <iterator>
 #include <unordered_set>
 #include <utility>
 
@@ -20,7 +21,21 @@ MapServerNode::MapServerNode(srf_engine::Context& context, std::string name, std
       frame_id_(declare_parameter<std::string>("frame_id", "map")),
       maps_directory_(declare_parameter<std::string>("maps_directory", "")),
       loaded_surface_topic_(declare_parameter<std::string>("loaded_surface_topic", srf_engine::MAP_SURFACE_LOADED_TOPIC_NAME,
-                                                           srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true})) {
+                                                           srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true})),
+      loaded_mesh_topic_(declare_parameter<std::string>("loaded_mesh_topic", srf_engine::MAP_MESH_LOADED_TOPIC_NAME,
+                                                        srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true})) {
+  switch_topic(topic_name_.value(), {.parameter = "enable_map", .warning = "그 뒤에 불러온 지도가 주행 · 위치 추정에 가지 않는다"});
+  if (!loaded_surface_topic_.value().empty()) switch_topic(loaded_surface_topic_.value(), {.parameter = "enable_map_surface_loaded"});  // 끌 때 빈 것을 내지 않는다: 재구성 노드가 쌓던 3D 지도를 비운다
+  if (!loaded_mesh_topic_.value().empty()) {
+    switch_topic(loaded_mesh_topic_.value(), {.parameter = "enable_map_mesh_loaded"});
+    mesh_publisher_ = create_publisher<srf_engine::msgs::nvblox_msgs::Mesh>(loaded_mesh_topic_.value(), srf_engine::QOS_KEEP_ALL);  // 여러 장으로 나뉜다: latch 는 마지막 한 장뿐이라 못 쓴다
+    create_service<srf_engine::msgs::TriggerRequest, srf_engine::msgs::TriggerResponse>(this->name() + "/resend_mesh", [this](const srf_engine::msgs::TriggerRequest&) {
+      std::lock_guard<std::mutex> lock(mesh_mutex_);
+      mesh_resend_ = true;
+      return srf_engine::msgs::TriggerResponse{true, "불러온 지도의 면을 처음부터 다시 낸다"};
+    });
+    create_timer(0.1, [this] { publish_mesh(); });
+  }
   register_codecs();  // so remote peers can send these goals / calls
   load_service_ = create_service<srf_map::LoadMapRequest, srf_map::LoadMapResponse>(
       this->name() + "/load_map",
@@ -59,7 +74,9 @@ srf_map::LoadMapResponse MapServerNode::load(const std::string& url) {
   try {
     srf_engine::msgs::OccupancyGrid grid = srf_map::load_map(path, frame_id_.value(), now());
     publish_grid(std::move(grid));
-    publish_surface((std::filesystem::path(path).parent_path() / "surface.ply").string());  // 없으면 빈 것 (앞 지도의 3D 가 남지 않게)
+    const auto ply = (std::filesystem::path(path).parent_path() / "surface.ply").string();
+    publish_surface(ply);  // 없으면 빈 것 (앞 지도의 3D 가 남지 않게)
+    set_mesh_file(ply);
     response.result = srf_map::LoadMapResponse::RESULT_SUCCESS;
   } catch (const std::filesystem::filesystem_error&) {
     response.result = srf_map::LoadMapResponse::RESULT_MAP_DOES_NOT_EXIST;
@@ -81,6 +98,7 @@ void MapServerNode::unload() {
   empty.info.origin.orientation.w = 1.0;
   publish_grid(std::move(empty));
   publish_surface("");
+  set_mesh_file("");
   logger().info("map_server: unloaded");
 }
 
@@ -122,6 +140,48 @@ void MapServerNode::publish_surface(const std::string& ply) {
     logger().info("map_server: 3D 지도를 %zu 점으로 솎아 보낸다", points.size());
   }
   publish(loaded_surface_topic_.value(), srf_engine::make_cloud(points, colors, frame_id_.value(), now()), srf_engine::QOS_LATCHED);
+}
+
+void MapServerNode::set_mesh_file(const std::string& ply) {
+  std::lock_guard<std::mutex> lock(mesh_mutex_);
+  mesh_file_ = ply, mesh_resend_ = true;
+}
+
+srf_engine::msgs::nvblox_msgs::Mesh MapServerNode::read_mesh(const std::string& ply) {
+  constexpr float kBlock = 1.0F;  // m
+  std::vector<std::array<float, 3>> points;
+  std::vector<std::array<std::uint8_t, 3>> colors;
+  srf_engine::PlyMesh mesh;
+  if (!ply.empty() && srf_engine::read_ply(ply, points, colors, &mesh) && !mesh.triangles.empty()) {
+    logger().info("map_server: 3D 지도의 면 %zu 개 (채운 것 %zu) (%s)", mesh.triangles.size(), mesh.filled, ply.c_str());
+    return srf_engine::msgs::nvblox_msgs::make_mesh(points, {}, colors, mesh.triangles, mesh.filled, kBlock, frame_id_.value(), now(), true);
+  }
+  srf_engine::msgs::nvblox_msgs::Mesh none;
+  none.header = {now(), frame_id_.value()}, none.clear = true;
+  return none;
+}
+
+void MapServerNode::publish_mesh() {
+  constexpr std::size_t kMaxMessage = 2 * 1024 * 1024;  // 재구성 노드의 메시와 같게
+  const std::size_t receivers = publishes(mesh_publisher_.topic()) ? mesh_publisher_.get_subscription_count() : 0;
+  std::lock_guard<std::mutex> lock(mesh_mutex_);
+  const bool joined = receivers > mesh_receivers_;
+  mesh_receivers_ = receivers;
+  if (receivers == 0) {
+    mesh_parts_.clear();  // 다시 붙으면 처음부터
+    return;
+  }
+  std::error_code none;
+  const auto time = mesh_file_.empty() ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(mesh_file_, none);
+  if (joined || mesh_resend_ || time != mesh_time_) {
+    mesh_resend_ = false, mesh_time_ = time;
+    auto parts = srf_engine::msgs::nvblox_msgs::split_mesh(read_mesh(mesh_file_), kMaxMessage);
+    mesh_parts_.assign(std::make_move_iterator(parts.begin()), std::make_move_iterator(parts.end()));
+  }
+  if (mesh_parts_.empty()) return;
+  mesh_parts_.front().seq = ++mesh_seq_;
+  mesh_publisher_.publish(std::move(mesh_parts_.front()));
+  mesh_parts_.pop_front();
 }
 
 void MapServerNode::publish_grid(srf_engine::msgs::OccupancyGrid grid) {

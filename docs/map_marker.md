@@ -156,6 +156,7 @@ zones:
 | `topic_name` | string | `"map_markers"` | Topic to publish on |
 | `frame_id` | string | `"map"` | `header.frame_id` of published messages |
 | `autosave` | bool | `true` | Write to the current file immediately when persistent entries change |
+| `enable_map_markers` | bool | `true` | Publish the markers. Changeable at run time: receivers keep the zones they have, and changes made meanwhile go out when switched on |
 
 ## Example
 

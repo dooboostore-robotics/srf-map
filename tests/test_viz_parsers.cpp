@@ -1,10 +1,8 @@
-// viz/qt 의 GUI 없는 로직: 마커 입력 → upsert 요청, map_surface 점 풀기.
+// viz/qt 의 GUI 없는 로직: 마커 입력 → upsert 요청.
+#include "map3d_topics.hpp"
 #include "marker_draw.hpp"
 #include "marker_form.hpp"
-#include "surface_decode.hpp"
 #include "test_framework.hpp"
-
-#include <cstring>
 
 using namespace srf_map::viz;
 
@@ -27,26 +25,6 @@ SRF_TEST(viz_marker_form_marker_and_polygon) {
   form.points = "0,0 1,0 1,1";
   auto zone = make_upsert(form, {}, error);
   CHECK(zone.has_value() && zone->zones[0].polygon.size() == 3);
-}
-
-SRF_TEST(viz_surface_decode_splits_loaded_points) {
-  srf_engine::msgs::PointCloud2 cloud;
-  cloud.width = 2;
-  cloud.point_step = 16;
-  cloud.fields = {{"x", 0, 7, 1}, {"y", 4, 7, 1}, {"z", 8, 7, 1}, {"rgb", 12, 6, 1}};
-  cloud.data.resize(32);
-  const float xyz[2][3] = {{1, 2, 3}, {4, 5, 6}};
-  const std::uint32_t rgb[2] = {0x00112233, 0x01445566};  // 두 번째는 맨 위 바이트 = 불러온 점
-  for (int i = 0; i < 2; ++i) {
-    std::memcpy(cloud.data.data() + i * 16, xyz[i], 12);
-    std::memcpy(cloud.data.data() + i * 16 + 12, &rgb[i], 4);
-  }
-  const auto parts = decode_surface(cloud);
-  CHECK(parts.has_value());
-  CHECK((*parts)[0].count() == 1 && (*parts)[1].count() == 1);
-  CHECK((*parts)[1].xyz[2] == 6.0F && (*parts)[1].rgb[0] == 0x445566);
-  cloud.data.resize(10);
-  CHECK(!decode_surface(cloud).has_value());
 }
 
 SRF_TEST(viz_marker_draw_color_footprint_label) {
@@ -78,4 +56,16 @@ SRF_TEST(viz_marker_draw_color_footprint_label) {
   CHECK(set_field("z=0.1; size=1,2", "size", "3,4,5") == "z=0.1; size=3,4,5");
   CHECK(set_field("z=0.1", "size", "0.5") == "z=0.1; size=0.5");
   CHECK(set_field("", "size", "0.5") == "size=0.5");
+}
+
+SRF_TEST(viz_mesh_resend_service_is_next_to_the_topic) {
+  CHECK(resend_service("point_cloud_reconstruction/mesh") == "point_cloud_reconstruction/resend_mesh");
+  CHECK(resend_service("mesh") == "resend_mesh");
+  CHECK(resend_service("map_mesh_loaded") == "map_server/resend_mesh");
+}
+
+SRF_TEST(viz_knows_from_the_map_list_whether_the_map_has_faces) {
+  const std::string list = R"([{"name":"a","mesh":true},{"name":"b","mesh":false},{"name":"c"}])";
+  CHECK(saved_mesh(list, "a") == true && saved_mesh(list, "b") == false && saved_mesh(list, "") == false);
+  CHECK(!saved_mesh(list, "c") && !saved_mesh(list, "d") && !saved_mesh("{", "a"));
 }

@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "../core/map3d_topics.hpp"
 #include "srf_viz/web/viz_web_plugins.hpp"
 
 namespace srf_map::viz {
@@ -11,8 +12,11 @@ namespace srf_map::viz {
 // free space and unknown cells — and gives Fit its bounds. No panel. configure() adds viz/web/www and relays "map".
 class MapWebPlugin final : public srf_viz::web::VizWebPlugin {
  public:
-  MapWebPlugin();
+  explicit MapWebPlugin(Map3dTopics topics = {});
   void configure(srf_viz::web::VizWebHost& host) override;
+
+ private:
+  Map3dTopics topics_;
 };
 
 // Web viewer panel "markers" (지도 마커 · 구역): /plugins/markers.js. configure() adds this repo's viz/web/www and the
@@ -24,7 +28,7 @@ class MarkersWebPlugin final : public srf_viz::web::VizWebPlugin {
   void configure(srf_viz::web::VizWebHost& host) override;
 };
 
-// Adds the plugins named in ids ("map", "markers") — like srf_viz::web::register_web_plugins.
-void register_web_plugins(srf_viz::web::VizWebPluginRegistry& registry, const std::vector<std::string>& ids);
+// Adds the plugins named in ids ("map", "markers") — like srf_viz::web::register_web_plugins. topics: default 3D map topics of the app.
+void register_web_plugins(srf_viz::web::VizWebPluginRegistry& registry, const std::vector<std::string>& ids, const Map3dTopics& topics = {});
 
 }  // namespace srf_map::viz

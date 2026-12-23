@@ -8,6 +8,7 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPushButton>
+#include <QSettings>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -26,6 +27,7 @@
 #include "srf_engine/qos.hpp"
 #include "srf_viz/core/block_mesh.hpp"
 #include "srf_viz/core/fill_choice.hpp"
+#include "srf_viz/core/hole_fill.hpp"
 #include "srf_viz/qt/background.hpp"
 #include "srf_viz/qt/fill_box.hpp"
 #include "srf_viz/qt/point_cloud_view.hpp"
@@ -43,15 +45,19 @@ namespace msgs = srf_engine::msgs;
 
 namespace {
 
-// 구멍 채우기 칸 (기준 ★ 의 재구성 노드 · 불러온 면) — 화면 스레드만
+// 구멍 채우기 칸 둘 (기준 ★ 의 재구성 노드 · 불러온 면) — 화면 스레드만
 struct Fill {
   std::map<std::string, srf_viz::core::FillChoice> by_robot;  // 로봇 이름 → 그 로봇의 칸 (앱이 [시작] 에서 새 id 로 다시 떠도 고른 값이 남는다)
   srf_viz::core::FillChoice* now = &by_robot[""];
   std::string app;                // 지금 칸의 로봇 "이름#id"
   QString error;                  // 노드가 거절한 까닭
   int turn = 0;                   // 늦게 온 답이 새 값을 덮지 않게
-  std::size_t faces = 0;          // 받은 불러온 면의 수 · 그것이 바뀐 때부터
+  srf_viz::core::FillChoice loaded;  // 불러온 면: 값은 QSettings 의 map_surface/fill/<로봇>
+  std::string done;                  // 메웠거나 메우는 중인 것 "면의 판 지름". "" = 저장된 그대로
+  std::optional<std::size_t> holes;  // 메운 구멍의 수. nullopt = 메우는 중
+  std::size_t revision = 0;          // 받은 불러온 면의 판 · 그것이 바뀐 때부터
   QElapsedTimer quiet;
+  [[nodiscard]] QString key() const { return QString::fromStdString("map_surface/fill/" + app.substr(0, app.find('#'))); }
 };
 
 constexpr std::size_t kLive = 0, kLoaded = 1;  // PointCloudView 의 층
@@ -62,6 +68,8 @@ struct Surface {
   std::array<ColorPoints, 2> live;  // [0] 지금 쌓은 것 [1] map_surface 안의 불러온 점
   ColorPoints loaded;               // map_surface_loaded
   BlockMesh live_mesh, loaded_mesh;  // 재구성 노드의 메시 · map_mesh_loaded
+  BlockMesh loaded_holes;            // loaded_mesh 에 남은 구멍을 이 화면에서 메운 것
+  std::size_t loaded_revision = 0;   // loaded_mesh 가 바뀔 때마다 는다
   std::string map_list;  // map_catalog: 저장된 지도들 · 지금 불러온 지도
   std::optional<std::string> map_name;
   bool dirty = false, mesh_dirty = false;
@@ -118,6 +126,7 @@ void MapSurfacePlugin::initialize(VizHost& host) {
     if (message.clear) fresh.apply(message);
     std::lock_guard<std::mutex> lock(surface->mutex);
     surface->mesh_dirty = true;
+    if (into == &Surface::loaded_mesh) ++surface->loaded_revision, surface->loaded_holes.clear();
     if (!message.clear) return ((*surface).*into).apply(message);
     (*surface).*into = std::move(fresh);
     return true;
@@ -129,6 +138,7 @@ void MapSurfacePlugin::initialize(VizHost& host) {
       {
         std::lock_guard<std::mutex> lock(surface->mutex);
         ((*surface).*into).clear();
+        if (into == &Surface::loaded_mesh) ++surface->loaded_revision, surface->loaded_holes.clear();
         surface->mesh_dirty = true;
       }
       if (topic.isEmpty()) return;
@@ -188,10 +198,10 @@ void MapSurfacePlugin::initialize(VizHost& host) {
     view->set_caption(QString("live %1 · loaded %2 점").arg(view->layer(kLive).count()).arg(view->layer(kLoaded).count()));
   });
   timer->start(200);
-  view->set_painter([view, surface, fill](const srf_viz::core::ScreenMatrix& screen, srf_viz::core::PointCanvas& canvas) {
+  view->set_painter([view, surface](const srf_viz::core::ScreenMatrix& screen, srf_viz::core::PointCanvas& canvas) {
     if (view->style_name() != "Mesh") return;
     std::lock_guard<std::mutex> lock(surface->mutex);
-    if (view->layer_visible(kLoaded)) surface->loaded_mesh.draw(screen, canvas, {.loaded_filled = fill->now->limit()});
+    if (view->layer_visible(kLoaded)) surface->loaded_mesh.draw(screen, canvas), surface->loaded_holes.draw(screen, canvas);
     if (view->layer_visible(kLive)) surface->live_mesh.draw(screen, canvas);
   });
   auto in_scene = std::make_shared<bool>(true);
@@ -217,11 +227,15 @@ void MapSurfacePlugin::initialize(VizHost& host) {
   bar->addWidget(live);
   bar->addWidget(loaded);
   bar->addWidget(also);
-  bar->addWidget(view->style_controls("map_surface", {"Points", "Boxes", "Mesh"}));
+  bar->addWidget(view->style_controls("map_surface", {"Points", "Boxes", "Voxels", "Mesh"}));
   const auto pick_fill = std::make_shared<std::function<void(std::string)>>();
   auto* holes = new FillBox("구멍 채우기", kFillHelp, [pick_fill](std::string value) { (*pick_fill)(std::move(value)); }, tab_);
   holes->hide();
   bar->addWidget(holes);
+  const auto pick_loaded = std::make_shared<std::function<void(std::string)>>();
+  auto* loaded_holes = new FillBox("불러온 지도 구멍 채우기", kLoadedFillHelp, [pick_loaded](std::string value) { (*pick_loaded)(std::move(value)); }, tab_);
+  loaded_holes->hide();
+  bar->addWidget(loaded_holes);
   bar->addWidget(fit);
   bar->addStretch();
   auto* topics = new QHBoxLayout();
@@ -231,29 +245,46 @@ void MapSurfacePlugin::initialize(VizHost& host) {
   topics->addWidget(points, 1);
   topics->addWidget(mesh, 1);
   topics->addWidget(loaded_mesh, 1);
-  // 구멍 채우기: 값은 기준 ★ 의 노드에서 읽고 (5 초마다 — 다른 화면이 바꾼 것 · 늦게 붙은 노드), 바꾸기는 대상 모두에게. 노드가 없으면 이 화면의 불러온 면만
-  const auto show_fill = [view, surface, holes, fill, limit = -1.0, scene = &host.scene()]() mutable {
-    std::size_t faces = 0, filled = 0;
-    bool known_mesh = false;
-    SavedFill saved;
+  // 구멍 채우기: 값은 기준 ★ 의 노드에서 읽고 (5 초마다 — 다른 화면이 바꾼 것 · 늦게 붙은 노드), 바꾸기는 대상 모두에게. 불러온 면의 칸은 이 화면만: 남은 구멍을 작업 스레드에서 메운다
+  const auto show_fill = [view, surface, holes, loaded_holes, fill, scene = &host.scene()] {
+    holes->setVisible(!fill->now->value.empty());
+    holes->render(*fill->now, fill->error);
+    const std::string& value = fill->loaded.value;
+    const double diameter = QString::fromStdString(value).toDouble();  // "none" → 0
+    bool known_mesh = false, faces = false;
+    std::size_t revision = 0;
     {
       std::lock_guard<std::mutex> lock(surface->mutex);
-      faces = surface->loaded_mesh.triangles(), filled = surface->loaded_mesh.filled();
-      fill->now->sizes = surface->loaded_mesh.sizes();
-      const std::string name = surface->map_name.value_or("");
-      saved = saved_fill(surface->map_list, name);
-      known_mesh = surface->map_name && saved_mesh(surface->map_list, name) == true;
+      faces = !surface->loaded_mesh.empty(), revision = surface->loaded_revision;
+      known_mesh = surface->map_name && saved_mesh(surface->map_list, *surface->map_name) == true;
+      if (diameter <= 0.0 && !fill->done.empty()) surface->loaded_holes.clear(), surface->mesh_dirty = true;
     }
-    if (std::exchange(fill->faces, faces) != faces) fill->quiet.start();
-    // 지도에 적힌 것이 먼저. 적혀 있지 않으면 받은 면에서: 채운 면이 하나라도 왔거나, 다 왔는데 (2 초 조용하다) 없다
-    if (!saved.filled && filled > 0) saved.filled = true;
-    if (!saved.filled && faces > 0 && fill->quiet.elapsed() > 2000) saved.filled = false;
-    fill->now->filled = saved.filled, fill->now->saved = saved.value;
-    holes->setVisible(!fill->now->node.empty() || known_mesh || faces > 0);
-    holes->render(*fill->now, fill->error.isEmpty() ? QString::fromStdString(fill->now->faces_text(filled, faces)) : fill->error, fill->error.isEmpty() ? QString::fromStdString(fill->now->saved_text()) : QString());
-    if (std::exchange(limit, fill->now->limit()) == fill->now->limit()) return;
-    view->refresh();
-    scene->update();
+    if (std::exchange(fill->revision, revision) != revision || !fill->quiet.isValid()) fill->quiet.start();
+    const std::string want = diameter > 0.0 && faces ? std::to_string(revision) + " " + value : "";
+    loaded_holes->setVisible(known_mesh || faces);
+    if (want != fill->done && (want.empty() || fill->quiet.elapsed() > 1000)) {  // 면은 여러 장으로 나뉘어 온다: 1 초 조용하면 다 온 것
+      fill->done = want, fill->holes.reset();
+      if (!want.empty())
+        run_in_background(
+            view,
+            [surface, diameter] {
+              std::unique_lock<std::mutex> lock(surface->mutex);
+              const auto [vertices, triangles] = surface->loaded_mesh.gather();
+              lock.unlock();
+              return srf_viz::core::fill_holes(vertices, triangles, diameter);
+            },
+            [surface, fill, want, revision, scene](std::optional<srf_viz::core::HolePatch> patch, const std::string&) {
+              if (!patch || want != fill->done) return;  // 그 사이 지름이나 면이 바뀌었다
+              fill->holes = patch->holes;
+              std::lock_guard<std::mutex> lock(surface->mutex);
+              if (revision != surface->loaded_revision) return;
+              surface->loaded_holes.clear();
+              surface->loaded_holes.set_block({0, 0, 0}, 1.0, std::move(patch->vertices), std::move(patch->triangles));
+              surface->mesh_dirty = true;
+              scene->update();
+            });
+    }
+    loaded_holes->render(fill->loaded, diameter <= 0.0 || !faces ? QString() : fill->holes ? QString("%1 곳 메움").arg(*fill->holes) : QString("메우는 중"));
   };
   const auto show = std::make_shared<std::function<void()>>(show_fill);
   const auto filter_of = [](const std::string& robot) { return robot.empty() ? srf_engine::net::AppFilter{} : srf_engine::net::app_named(robot); };
@@ -276,7 +307,7 @@ void MapSurfacePlugin::initialize(VizHost& host) {
           holes->set_busy(false);
           if (turn != fill->turn) return;  // 그 사이 로봇이 바뀌었다
           fill->error = QString::fromStdString(failures ? *failures : error);
-          if (fill->error.isEmpty()) fill->now->node = value;  // 받았다. 거절됐으면 옛 값
+          if (fill->error.isEmpty()) fill->now->value = value;  // 받았다. 거절됐으면 옛 값
           (*show)();
           if (const auto again = read.lock()) (*again)();
         });
@@ -305,18 +336,24 @@ void MapSurfacePlugin::initialize(VizHost& host) {
           if (!send.empty()) send_fill(send, {filter_of(robot)});
         });
   };
-  *pick_fill = [&model, fill, show, read_fill, send_fill](std::string value) {
+  *pick_fill = [&model, fill, send_fill](std::string value) {
     fill->now->picked = value;
     fill->error.clear();
-    if (!fill->now->node.empty()) return send_fill(value, model.target_filters());
-    (*show)();  // 화면만. 그 사이 노드가 생겼으면 read 가 보낸다
-    (*read_fill)();
+    send_fill(value, model.target_filters());
   };
-  const auto restart_fill = [&model, holes, fill, show, read_fill] {
+  *pick_loaded = [fill, show](std::string value) {
+    fill->loaded.value = value;
+    QSettings("srf", "viz").setValue(fill->key(), QString::fromStdString(value));
+    (*show)();
+  };
+  fill->loaded.full = false;
+  const auto restart_fill = [&model, holes, loaded_holes, fill, show, read_fill] {
     fill->app = model.app_label(model.focus_robot());
     fill->now = &fill->by_robot[model.focus_robot()];
-    fill->now->node.clear(), fill->error.clear();
-    holes->reset();
+    fill->now->value.clear(), fill->error.clear();
+    std::string error;
+    fill->loaded.value = srf_viz::core::fill_diameter(QSettings("srf", "viz").value(fill->key()).toString().toStdString(), error).value_or("none");
+    holes->reset(), loaded_holes->reset();
     (*show)();
     (*read_fill)();
   };

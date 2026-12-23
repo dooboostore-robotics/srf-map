@@ -1,13 +1,15 @@
 // 3D 지도 탭 시험: 진짜 fill_holes 파라미터 → 지금 값 · 바꾸기 · 거절 까닭 · 노드가 없으면 칸이 없다
 #include <chrono>
 #include <cstdio>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 
 #include "srf_engine/context.hpp"
-#include "srf_engine/msgs.hpp"
+#include "srf_engine/msgs/rcl_interfaces.hpp"
 #include "srf_engine/node.hpp"
-#include "srf_engine/qos.hpp"
+#include "srf_engine/parameter_rpc.hpp"
 #include "srf_viz/tui/app.hpp"
 #include "srf_viz/tui/testing/tui_driver.hpp"
 #include "test_framework.hpp"
@@ -56,20 +58,34 @@ SRF_TEST(map_surface_screen_shows_and_changes_the_holes_to_fill) {
   CHECK(fill.value() == "0.39");
 }
 
-SRF_TEST(map_surface_screen_keeps_what_was_picked_before_the_node_starts) {
+SRF_TEST(map_surface_screen_sends_what_was_picked_when_the_node_comes_back) {
+  namespace rcl = srf_engine::msgs::rcl_interfaces;
   srf_engine::Context context;
   srf_viz::tui::App app(context, {.title = "t"});
   app.install(std::make_unique<srf_map::viz::MapSurfaceTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 120, 30);
-  srf_engine::Node robot(context, "robot", {{"node_diagnostics_period", 0.0}});
-  robot.publish("map_list", srf_engine::msgs::String{R"([{"name":"a","mesh":true,"filled":true,"fill_holes":"full"}])"}, srf_engine::QOS_LATCHED);
-  robot.publish("map_name", srf_engine::msgs::String{"a"}, srf_engine::QOS_LATCHED);
+  auto node = std::make_unique<srf_engine::Node>(context, "point_cloud_reconstruction");
+  node->declare_parameter<std::string>("fill_holes", std::string("full"));
   drive.press("3");
   CHECK(shows_soon(drive, "구멍 채우기  전부"));
-  drive.press("h").press("up").press("enter");
+  drive.press("h").press("up").press("up").press("enter");
   CHECK(shows_soon(drive, "구멍 채우기  없음"));
-  srf_engine::Node node(context, "point_cloud_reconstruction", {{"node_diagnostics_period", 0.0}});
-  auto fill = node.declare_parameter<std::string>("fill_holes", std::string("full"));
-  for (int i = 0; i < 700 && fill.value() != "none"; ++i) std::this_thread::sleep_for(10ms), drive.draw();
-  CHECK(fill.value() == "none");  // 노드가 생기면 고른 값을 보낸다
+  node.reset();
+  CHECK(shows_soon(drive, "면을 만드는 노드가 없다"));
+  // 다시 뜬 노드: 한 Context 는 같은 이름의 노드를 두 번 못 만들어 그 두 서비스를 다른 노드가 낸다
+  std::mutex mutex;
+  std::string fill = "full";
+  srf_engine::Node again(context, "again");
+  const auto get = again.create_service<rcl::GetParametersRequest, rcl::GetParametersResponse>("point_cloud_reconstruction/get_parameters", [&](const rcl::GetParametersRequest&) {
+    std::lock_guard<std::mutex> lock(mutex);
+    return rcl::GetParametersResponse{{srf_engine::parameter_value_message(fill), srf_engine::parameter_value_message(std::string("full"))}};
+  });
+  const auto set = again.create_service<rcl::SetParametersRequest, rcl::SetParametersResponse>("point_cloud_reconstruction/set_parameters", [&](const rcl::SetParametersRequest& request) {
+    std::lock_guard<std::mutex> lock(mutex);
+    fill = request.parameters.at(0).value.string_value;
+    return rcl::SetParametersResponse{{{.successful = true, .reason = {}}}};
+  });
+  const auto now = [&] { std::lock_guard<std::mutex> lock(mutex); return fill; };
+  for (int i = 0; i < 700 && now() != "none"; ++i) std::this_thread::sleep_for(10ms), drive.draw();
+  CHECK(now() == "none");
 }

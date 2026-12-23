@@ -7,7 +7,6 @@
 #include "core/map3d_topics.hpp"
 #include "srf_viz/core/fill_choice.hpp"
 #include "srf_viz/core/lifetime.hpp"
-#include "srf_viz/core/topic_slot.hpp"
 #include "srf_viz/tui/menus/menu.hpp"
 
 namespace srf_viz::tui {
@@ -29,11 +28,9 @@ class MapSurfacePage final : public srf_viz::tui::Menu {
 
   srf_viz::tui::App& app_;
   std::string node_;
-  srf_viz::core::TopicSlot<srf_engine::msgs::String>&map_list_, &map_name_;
   std::map<std::string, srf_viz::core::FillChoice> fills_;  // 로봇 이름 → 그 로봇의 칸
   srf_viz::core::FillChoice* fill_;                         // 기준 ★ 의 것
   std::string robot_;                                       // 그 앱 "이름#id"
-  bool loaded_ = false;                                     // 불러온 지도에 면이 있다
   int turn_ = 0;  // 늦게 온 답이 새 값을 덮지 않게
   std::chrono::steady_clock::time_point next_{};
   srf_viz::core::Lifetime lifetime_;

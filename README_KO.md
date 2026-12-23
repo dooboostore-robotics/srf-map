@@ -40,8 +40,8 @@ target_link_libraries(my_robot PRIVATE srf_map::srf_map)
 
 | 뷰어 | Target | 등록 |
 |---|---|---|
-| 웹 | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"map"})` — 지도 표시(`/plugins/map.js`, 패널 없음): `map` 토픽을 2D · 3D 화면에 그린다 (`slam_status` 가 idle 이면 숨김). `Fit` 이 맞추는 범위. 3D 지도 (`/plugins/map_surface.js`): 3D 화면의 `Live 3D` (`map_surface`, 지금 쌓은 것) · `Loaded 3D` (불러온 지도: `map_surface_loaded` 가 비어 있지 않으면 그것, 아니면 `map_surface` 안에서 불러온 것으로 표시된 점). 3D 화면 오른쪽 아래 `3D 지도 Style`: `Points` (점) · `Boxes` (칸을 꽉 채운 상자 — 면처럼 보인다, 데이터는 같다. `Size (m)` 는 상자 한 변, 비우면 점에서 찾는다) · `Mesh` (면: `map_server` 가 내는 불러온 지도의 `map_mesh_loaded`, 그 위에 재구성 노드가 지금 쌓는 면). 면은 `Mesh` 를 고른 동안만 받고, 면이 없거나 브라우저가 WebGL 을 못 쓰면 점으로 보이며 까닭이 적힌다. 그 옆 `구멍 채우기` (`없음` · `작은 구멍만` · `전부`) 는 대상 로봇 모두의 재구성 노드 `fill_holes` 를 바꾸고, 불러온 지도의 채운 면을 어디까지 보일지도 정한다 (아래 “구멍 채우기 칸”). `토픽` 에서 `map_surface` · `point_cloud_reconstruction/mesh` 대신 다른 점 · 면 토픽을 고른다. App 은 `register_web_plugins(registry, {"map"}, {.points = …, .mesh = …})` 로 기본 이름을 정한다. 고른 것은 모두 주소에 남는다 (srf-viz docs/web.md) |
-| Qt | `srf_map::viz_qt` | `srf_map::viz::register_qt_plugins(registry, {"map_surface"})` (`srf_map_qt_plugins.hpp`) — `3D 지도` 탭: 같은 두 점 묶음을 같은 `Style` · `구멍 채우기` · `Size (m)` · 토픽 고르기로, 메인 3D 화면에도 (`3D 화면에도`). |
+| 웹 | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"map"})` — 지도 표시(`/plugins/map.js`, 패널 없음): `map` 토픽을 2D · 3D 화면에 그린다 (`slam_status` 가 idle 이면 숨김). `Fit` 이 맞추는 범위. 3D 지도 (`/plugins/map_surface.js`): 3D 화면의 `Live 3D` (`map_surface`, 지금 쌓은 것) · `Loaded 3D` (불러온 지도: `map_surface_loaded` 가 비어 있지 않으면 그것, 아니면 `map_surface` 안에서 불러온 것으로 표시된 점). 3D 화면 오른쪽 아래 `3D 지도 Style`: `Points` (점) · `Boxes` (칸을 꽉 채운 상자 — 면처럼 보인다, 데이터는 같다. `Size (m)` 는 상자 한 변, 비우면 점에서 찾는다) · `Voxels` (공간을 지도 원점부터 고른 `Size` 의 칸으로 나눈다, 처음 5 cm. 점이 `Min points` 개 이상 든 칸마다 테두리 있는 정육면체 하나, 색은 그 칸 점들의 평균. 안 그려진 칸이 빈 곳인지 못 본 곳인지는 점만으로 모른다) · `Mesh` (면: `map_server` 가 내는 불러온 지도의 `map_mesh_loaded`, 그 위에 재구성 노드가 지금 쌓는 면). 면은 `Mesh` 를 고른 동안만 받고, 면이 없거나 브라우저가 WebGL 을 못 쓰면 점으로 보이며 까닭이 적힌다. 그 옆 `구멍 채우기` (`없음` · `작은 구멍만` · `전부`) 는 대상 로봇 모두의 재구성 노드 `fill_holes` 를 바꾼다. `불러온 지도 구멍 채우기` 는 불러온 지도의 구멍을 이 화면에서만 메운다 (아래 “구멍 채우기 칸”). `토픽` 에서 `map_surface` · `point_cloud_reconstruction/mesh` 대신 다른 점 · 면 토픽을 고른다. App 은 `register_web_plugins(registry, {"map"}, {.points = …, .mesh = …})` 로 기본 이름을 정한다. 고른 것은 모두 주소에 남는다 (srf-viz docs/web.md) |
+| Qt | `srf_map::viz_qt` | `srf_map::viz::register_qt_plugins(registry, {"map_surface"})` (`srf_map_qt_plugins.hpp`) — `3D 지도` 탭: 같은 두 점 묶음을 같은 `Style` · `구멍 채우기` · `Size` · `Min points` · 토픽 고르기로, 메인 3D 화면에도 (`3D 화면에도`). |
 | 터미널 | `srf_map::viz_tui` | `srf_map::viz::MapSurfaceTuiPlugin` (`tui/map_surface_plugin.hpp`, id `map_surface`) — `구멍 채우기` 값을 보고 바꾼다. 면은 그리지 않는다 |
 | 웹 | `srf_map::viz_web` | `srf_map::viz::register_web_plugins(registry, {"markers"})` (`srf_map_web_plugins.hpp`) — 지도 마커 · 구역 패널(`/plugins/markers.js`)과 `markers/upsert`·`remove`·`save` RPC(`map_marker/*` 서비스) |
 
@@ -53,12 +53,12 @@ target_link_libraries(my_robot PRIVATE srf_map::srf_map)
 
 ### 구멍 채우기 칸
 
-보기만 바뀐다. 저장한 파일과 2D 지도는 그대로다. 웹 · Qt · 터미널이 같은 규칙이다 (srf-viz `core/fill_choice.hpp` · `fill_choice.js`).
+보기만 바뀐다. 저장한 파일과 2D 지도는 그대로다.
 
-- **재구성 노드가 있으면** 칸은 그 노드의 값이다. 설정 파일로 켤 때의 값에는 `(설정 파일 값)` 이 붙는다.
-- **노드가 없으면** 불러온 지도를 어디까지 보일지 고른다. 저장할 때의 값에는 `(저장된 값)` 이 붙는다. 이 값은 `surface.ply` 머리의 `comment srf_fill_holes` 에서 온다. 그 줄이 없는 옛 지도는 채운 면이 있는지만 안다. 여기서 고른 값은 노드가 생길 때 한 번 보낸다.
-- **`작은 구멍만`** 옆에 지름(m)을 적는다: 0 보다 크고 10 까지.
-- **불러온 지도의 지름은 어림이다.** 저장된 면에는 구멍마다의 크기가 없어서, 모서리로 이어진 채운 면 한 덩이를 구멍 하나로 잰다 (담는 공의 지름, 7 % 단계). 작은 구멍도 큰 덩이에 붙어 있으면 같이 숨는다. `full` 로 저장한 실물 교실(walk_1223_1402)에서는 17 m 짜리 한 덩이가 채운 면의 94 % 였다. 그래서 어떤 숫자를 적어도 그것은 숨고, `전부` 에서만 보인다.
+- **`구멍 채우기`** (재구성 노드가 있을 때): 지금 쌓는 면. 칸은 그 노드의 `fill_holes` 값이고, 설정 파일로 켤 때의 값에는 `(설정 파일 값)` 이 붙는다. 웹 · Qt · 터미널에 있다.
+- **`불러온 지도 구멍 채우기`** (불러온 지도에 면이 있을 때): `없음` (처음, 저장된 그대로) 이나 `지름` (m, 10 까지). 저장된 면에 남은 구멍 가운데 담는 공이 이 지름보다 작은 것을 화면이 메워 보인다. 로봇마다 기억한다. 웹 · Qt 에 있고, 면을 그리지 않는 터미널에는 없다.
+- 둘은 같은 규칙으로 메운다. 둘레의 모서리가 1000 개를 넘는 구멍은 남는다. 메운 삼각형의 5–7 % 는 이미 있는 면의 뒤에 겹친다 (지도 둘에서 0.5 m 로 잰 값).
+- `전부` 는 카메라가 비었다고 본 공간이 있어야 해서 노드의 칸과 저장할 때만 있다.
 
 ## 라이선스
 

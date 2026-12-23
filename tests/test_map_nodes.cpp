@@ -322,9 +322,9 @@ SRF_TEST(map_server_publishes_the_faces_of_the_loaded_map) {
   int seen = 0, filled = 0;
   for (const auto& block : got.back().blocks) {
     triangles += block.triangles.size() / 3;
-    for (const auto& c : block.colors) seen += c.a > 0.85F && c.a < 0.95F, filled += c.a > 0.0F && c.a < 0.35F;
+    for (const auto& c : block.colors) seen += c.a > 0.85F && c.a < 0.95F, filled += c.a > 0.35F && c.a < 0.45F;
   }
-  CHECK(got.back().clear && triangles == 2 && seen == 3 && filled == 3);  // 채운 면의 a 에는 구멍의 지름이 실린다 (1.4 m → 0.29)
+  CHECK(got.back().clear && triangles == 2 && seen == 3 && filled == 3);
   CHECK_EQ(srf_map::LoadMapResponse::RESULT_SUCCESS, server.load("points/map.yaml").result);
   CHECK_EQ(std::size_t{3}, wait());
   CHECK(got.back().clear && got.back().blocks.empty());

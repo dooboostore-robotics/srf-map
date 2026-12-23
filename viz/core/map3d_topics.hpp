@@ -30,6 +30,6 @@ inline std::optional<bool> saved_mesh(const std::string& map_list, const std::st
 }
 
 // 면이 없을 때 화면에 적는 까닭 — 웹 map_surface.js 와 같다
-inline constexpr const char* kNoMesh = "이 지도에는 면이 없다 — cartographer 의 map_mesh_memory_mb 를 켜고 다시 저장하면 생긴다";
+inline constexpr const char* kNoMesh = "이 지도에는 면이 없다 — cartographer 의 map_surface_topic (또는 map_mesh_memory_mb) 을 켜고 다시 저장하면 생긴다";
 
 }  // namespace srf_map::viz

@@ -78,7 +78,7 @@ maps_directory/            (current working directory if empty)
 │   ├── map.id             ← origin and id of this map (two lines); the id is renewed on every save / edit
 │   ├── surface.ply        ← the 3D map, written on save by map_saver then overwritten at full density by cartographer's write_state, which also adds the faces in the background (`map_mesh_memory_mb`)
 │   ├── slam_state.bin     ← cartographer's visual landmarks (only with visual odometry)
-│   ├── keyframe_clouds.bin ← the cloud and sensor pose of every keyframe, for rebuilding the surface later (only when cartographer's `map_mesh_memory_mb` is set)
+│   ├── keyframe_clouds.bin ← the cloud and sensor pose of every keyframe, for rebuilding the surface later (when cartographer builds the 3D map, or its `map_mesh_memory_mb` is set)
 │   └── markers.yaml       ← read and written by map_marker
 └── map_20261129_101500/   ← saving without a name uses a timestamp name
 ```

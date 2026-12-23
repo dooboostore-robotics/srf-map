@@ -5,7 +5,7 @@ import { decodeCloud } from '../points3d.js';
 import { topicPicker } from './topic_picker.js';
 import { element, pointStyle } from './util.js';
 
-const NO_MESH = '이 지도에는 면이 없다 — cartographer 의 map_mesh_memory_mb 를 켜고 다시 저장하면 생긴다';
+const NO_MESH = '이 지도에는 면이 없다 — cartographer 의 map_surface_topic (또는 map_mesh_memory_mb) 을 켜고 다시 저장하면 생긴다';
 let host = null;
 let look = null;    // 그리는 모양: Points · Boxes · Mesh, 상자 한 변
 let points = null;  // 고른 점 토픽

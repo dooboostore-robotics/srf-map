@@ -172,6 +172,7 @@ struct Surface {
   std::optional<std::string> map_name;
   std::string splats_progress;  // 스플랫 노드의 진단의 글 · 온 때
   std::chrono::steady_clock::time_point splats_progress_at{};
+  std::map<std::string, std::pair<std::string, std::chrono::steady_clock::time_point>> live_troubles;  // 진단 이름 "<노드>: 3D 지도" → 그 글 (탈이 없으면 "") · 온 때
   bool dirty = false, mesh_dirty = false;
 };
 
@@ -330,8 +331,10 @@ void MapSurfacePlugin::initialize(VizHost& host) {
 
   model.node().subscribe<msgs::DiagnosticArray>(srf_engine::DIAGNOSTICS_TOPIC_NAME, [surface, &model, name = splats_status(topics_.splats_node)](const msgs::DiagnosticArray& array) {
     for (const auto& status : array.status) {
-      if (status.name != name || !model.from_focus()) continue;
+      if (!model.from_focus()) continue;
       std::lock_guard<std::mutex> lock(surface->mutex);
+      if (status.name.ends_with(kLiveStatus)) surface->live_troubles[status.name] = {status.level > 0 ? status.message : std::string(), std::chrono::steady_clock::now()};
+      if (status.name != name) continue;
       surface->splats_progress = shows_splats(status.level, status.message) ? status.message : std::string(), surface->splats_progress_at = std::chrono::steady_clock::now();
     }
   });
@@ -412,8 +415,15 @@ void MapSurfacePlugin::initialize(VizHost& host) {
   splats_progress->setToolTip(kSplatsProgressHelp);
   splats_progress->hide();
   bar->insertWidget(place, splats_progress);
-  QObject::connect(timer, &QTimer::timeout, view, [surface, splats_progress] {  // 3 초 넘게 없으면 (노드가 없다 · 꺼졌다) 감춘다
+  auto* live_trouble = new QLabel(tab_);
+  live_trouble->setToolTip(kLiveStatusHelp);
+  live_trouble->hide();
+  bar->insertWidget(place, live_trouble);
+  QObject::connect(timer, &QTimer::timeout, view, [surface, splats_progress, live_trouble, mesh] {  // 3 초 넘게 없으면 (노드가 없다 · 꺼졌다) 감춘다
     std::lock_guard<std::mutex> lock(surface->mutex);
+    const auto& [trouble, at] = surface->live_troubles[mesh_node(mesh->topic().toStdString()) + kLiveStatus];
+    live_trouble->setVisible(!trouble.empty() && std::chrono::steady_clock::now() - at < std::chrono::seconds(3));
+    live_trouble->setText("3D 지도 " + QString::fromStdString(trouble));
     splats_progress->setVisible(!surface->splats_progress.empty() && std::chrono::steady_clock::now() - surface->splats_progress_at < std::chrono::seconds(3));
     splats_progress->setText("스플랫 " + QString::fromStdString(surface->splats_progress));
   });

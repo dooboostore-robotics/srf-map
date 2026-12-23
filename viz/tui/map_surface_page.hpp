@@ -36,6 +36,7 @@ class MapSurfacePage final : public srf_viz::tui::Menu {
 
   srf_viz::tui::App& app_;
   srf_viz::core::DeviceStatus splats_;  // 스플랫 노드의 진단: 얼마나 만들었나
+  srf_viz::core::DeviceStatus live_;    // 재구성 노드의 진단: 지금 쌓는 3D 지도의 탈
   std::array<Fill, 2> fills_;  // 재구성 노드 (지금 쌓는 면) · 스플랫 노드
   std::string robot_;          // 기준 ★ 의 앱 "이름#id"
   srf_viz::core::Lifetime lifetime_;

@@ -55,6 +55,10 @@ inline std::string mesh_node(const std::string& mesh_topic) {
   return slash == std::string::npos ? std::string() : mesh_topic.substr(0, slash);
 }
 
+// 지금 쌓는 3D 지도의 탈 = 재구성 노드 (mesh_node) 의 진단의 글 ("cpu 로 바뀌었다 — 까닭"): level > 0 일 때만 보인다
+inline constexpr const char* kLiveStatus = ": 3D 지도";
+inline constexpr const char* kLiveStatusHelp = "지금 쌓는 3D 지도를 만드는 노드의 진단";
+
 // 면이 없을 때 화면에 적는 까닭 — 웹 map_surface.js 와 같다
 inline constexpr const char* kNoMesh = "이 지도에는 면이 없다 — cartographer 의 map_surface_topic (또는 map_mesh_memory_mb) 을 켜고 다시 저장하면 생긴다";
 

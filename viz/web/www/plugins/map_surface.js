@@ -185,18 +185,19 @@ function loadedFillChooser(parent) {
   show();
 }
 
-// 스플랫을 얼마나 만들었나: 스플랫 노드의 진단에 온 글 그대로 (1 초마다). 만드는 중이거나 탈이 났을 때 (level > 0) 만 — 기다린다 · 다 만들었다 · 꺼짐, 3 초 넘게 소식이 없으면 감춘다
-function splatsProgress(parent, node) {
+// 노드의 진단 "<노드>: <what>" 에 온 글 그대로 (1 초마다): 탈이 났거나 (level > 0) 만드는 중일 때만 — 기다린다 · 다 만들었다 · 꺼짐, 3 초 넘게 소식이 없으면 감춘다
+//   스플랫 = 얼마나 만들었나 (스플랫 노드), 3D 지도 = cpu 로 바뀌었다 … (재구성 노드)
+function nodeStatus(parent, what, title, nodeOf) {
   const text = element('span', 'value'), told = new Map();  // 로봇 꼬리표 → { message, level, at }
-  text.title = '지도를 저장하면 그때까지 만든 스플랫이 들어간다 (끝까지 기다리지 않아도 된다)';
+  text.title = title;
   parent.append(text);
   const show = () => {
     const one = told.get(host.reference() ?? '') ?? (host.reference() ? null : [...told.values()].at(-1));
     text.hidden = !(one?.level > 0 || one?.message.startsWith('만드는 중')) || performance.now() - one.at > 3000;
-    if (!text.hidden) text.textContent = '스플랫 ' + one.message;
+    if (!text.hidden) text.textContent = what + ' ' + one.message;
   };
   host.onTopic('diagnostics', (message, origin = '') => {
-    const status = message.status.find((one) => one.name === node + ': 스플랫');
+    const status = message.status.find((one) => one.name === nodeOf() + ': ' + what);
     if (status) { told.set(origin, { message: status.message, level: status.level, at: performance.now() }); show(); }
   }, { allOrigins: true });
   window.addEventListener('robot-focus', show);
@@ -273,10 +274,12 @@ export function init(viewerHost, options = {}) {
   splatTopic = topicPicker(box, host, { label: '불러온 스플랫', type: 'sensor_msgs/PointCloud2', kind: 21, topic: 'map_splats_loaded', key: 'map.splats', qos: 'latched', allOrigins: true, listening: false, onMessage: takeSplats, onChange: forgetSplats });
   splatTopic.on = false;
   host.addSceneControl(controls, '3d');
-  restartFill = nodeFill(holes, '구멍 채우기', FILL_HELP, () => faces[0].topic.slice(0, Math.max(0, faces[0].topic.lastIndexOf('/'))), () => faces[0].available === true);
+  const liveNode = () => faces[0].topic.slice(0, Math.max(0, faces[0].topic.lastIndexOf('/')));
+  restartFill = nodeFill(holes, '구멍 채우기', FILL_HELP, liveNode, () => faces[0].available === true);
+  nodeStatus(holes, '3D 지도', '지금 쌓는 3D 지도를 만드는 노드의 진단', liveNode);
   loadedFillChooser(holes);
   nodeFill(holes, '스플랫 구멍 채우기', SPLATS_FILL_HELP, () => options.splats || 'gaussian_splatting');
-  splatsProgress(holes, options.splats || 'gaussian_splatting');
+  nodeStatus(holes, '스플랫', '지도를 저장하면 그때까지 만든 스플랫이 들어간다 (끝까지 기다리지 않아도 된다)', () => options.splats || 'gaussian_splatting');
   // 둘을 따로 켜고 끈다 (불러온 지도 위에서 지금 보는 것이 겹쳐 안 보일 때) — 화면 위 단추줄 (tool) 에도 둔다
   host.addOverlay({ key: 'map_surface', topics: ['map_surface'], label: 'Map surface — live (지금 쌓은 것)', tool: 'Live 3D', color: '#d78c3c', order: 20, mapLayer: true, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 0) });
   host.addOverlay({ key: 'map_surface_loaded', topics: ['map_surface_loaded'], label: 'Map surface — loaded (불러온 지도)', tool: 'Loaded 3D', color: '#8c8c8c', order: 19, mapLayer: true, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 1) });

@@ -59,7 +59,7 @@ They change the view only: saved files and the 2D map stay.
 - **`불러온 지도 구멍 채우기`** (fill holes of the loaded map; shown while the loaded map has faces): `없음` (none, at first: as saved) or `지름` (a diameter in m, up to 10). The viewer closes the holes left in the saved faces whose enclosing ball is smaller than this. Remembered per robot. Web and Qt; the terminal draws no faces and does not have it.
 - Both close holes by the same rule. A hole with more than 1000 edges around it stays. 5–7 % of the added triangles lie on the back of a face that is already there (measured on two maps at 0.5 m).
 - `전부` (full) needs the space the camera saw as empty, so only the node's control and saving have it.
-- While the splat node is making splats, its progress (`스플랫 만드는 중 35 % · 약 4 분`, from its `diagnostics`) is beside `스플랫 구멍 채우기` in web, Qt and terminal; when it stopped or cannot use the photos (`level` above 0), the reason is. Saving the map then keeps the splats made so far.
+- While the splat node is making splats, its progress (`스플랫 만드는 중 35 % · 약 4 분`, from its `diagnostics`) is beside `스플랫 구멍 채우기` in web, Qt and terminal; when it stopped or cannot use the photos (`level` above 0), the reason is. Saving the map then keeps the splats made so far. When the reconstruction node had to leave the GPU or lost its map, `3D 지도` and the reason are beside `구멍 채우기` (its `diagnostics`).
 
 ## License
 

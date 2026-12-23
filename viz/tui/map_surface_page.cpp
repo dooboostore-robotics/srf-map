@@ -17,7 +17,7 @@ namespace core = srf_viz::core;
 namespace tui = srf_viz::tui;
 namespace rcl = srf_engine::msgs::rcl_interfaces;
 
-MapSurfacePage::MapSurfacePage(tui::App& app, const Map3dTopics& topics) : Menu("3D 지도"), app_(app), splats_(app.store(), splats_status(topics.splats_node)) {
+MapSurfacePage::MapSurfacePage(tui::App& app, const Map3dTopics& topics) : Menu("3D 지도"), app_(app), splats_(app.store(), splats_status(topics.splats_node)), live_(app.store(), mesh_node(topics.mesh) + kLiveStatus) {
   fills_[0].label = "구멍 채우기", fills_[0].node = mesh_node(topics.mesh);
   fills_[1].label = "스플랫 구멍 채우기", fills_[1].node = topics.splats_node;
   for (std::size_t i = 0; i < fills_.size(); ++i) {
@@ -82,6 +82,7 @@ tui::Lines MapSurfacePage::center_lines() {
     if (!fill.now->initial.empty()) lines.push_back({.text = "설정 파일 값", .tone = core::Tone::Dim, .value = tui::fill_label(fill.now->initial)});
   }
   const auto dim = [&](const std::string& text) { lines.push_back({text, core::Tone::Dim}); };
+  if (const auto live = live_.current(); live && live->level > 0) lines.push_back({.text = "3D 지도", .tone = live->level >= 2 ? core::Tone::Error : core::Tone::Warn, .value = live->message});
   if (const auto splats = splats_.current(); splats && shows_splats(splats->level, splats->message)) {
     const double steps = std::atof(core::DeviceStatus::value(*splats, "steps").c_str()), total = std::atof(core::DeviceStatus::value(*splats, "steps_total").c_str());
     lines.push_back({.text = "스플랫", .tone = splats->level >= 2 ? core::Tone::Error : splats->level == 1 ? core::Tone::Warn : core::Tone::Normal, .figure = core::Progress{total > 0.0 ? steps / total : 0.0}, .value = splats->message});

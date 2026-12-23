@@ -89,6 +89,13 @@ SRF_TEST(map_surface_screen_shows_how_far_the_splats_are) {
   CHECK(!drive.shows("만드는 중") && !drive.shows("사진을 기다린다"));
   tell("gaussian_splatting: 스플랫", "멈췄다 — 까닭", 2);  // 탈이 났으면 보인다
   CHECK(shows_soon(drive, "멈췄다 — 까닭"));
+  tell("point_cloud_reconstruction: 3D 지도", "cpu 로 바뀌었다 — 까닭", 1);
+  tell("other: 3D 지도", "다른 노드의 탈", 1);
+  CHECK(shows_soon(drive, "cpu 로 바뀌었다 — 까닭"));
+  CHECK(!drive.shows("다른 노드의 탈"));
+  tell("point_cloud_reconstruction: 3D 지도", "ok");
+  for (int i = 0; i < 100 && drive.shows("cpu 로 바뀌었다"); ++i) std::this_thread::sleep_for(10ms), drive.draw();
+  CHECK(!drive.shows("cpu 로 바뀌었다"));
   tell("gaussian_splatting: 스플랫", "만드는 중 36 % · 약 4 분");
   CHECK(shows_soon(drive, "만드는 중 36 %"));
   for (int i = 0; i < 500 && drive.shows("만드는 중"); ++i) std::this_thread::sleep_for(10ms), drive.draw();

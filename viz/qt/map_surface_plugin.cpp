@@ -332,7 +332,7 @@ void MapSurfacePlugin::initialize(VizHost& host) {
     for (const auto& status : array.status) {
       if (status.name != name || !model.from_focus()) continue;
       std::lock_guard<std::mutex> lock(surface->mutex);
-      surface->splats_progress = making_splats(status.message) ? status.message : std::string(), surface->splats_progress_at = std::chrono::steady_clock::now();
+      surface->splats_progress = shows_splats(status.level, status.message) ? status.message : std::string(), surface->splats_progress_at = std::chrono::steady_clock::now();
     }
   });
 

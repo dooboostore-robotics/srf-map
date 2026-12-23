@@ -47,8 +47,8 @@ inline constexpr const char* kLoadedFillHelp = "저장된 면에 남은 구멍�
 inline constexpr const char* kSplatsFillHelp = "스플랫 노드의 fill_holes 를 바꾼다: 저장하는 스플랫 (splats.ply) 의 구멍을 채운다. 3D 면 · 2D 지도의 설정과 따로다";
 // 스플랫을 얼마나 만들었나 = 그 노드의 진단 (diagnostics) 의 글 ("만드는 중 35 % · 약 4 분"). 1 초마다 온다 — 웹 map_surface.js 와 같다
 inline std::string splats_status(const std::string& splats_node) { return splats_node + ": 스플랫"; }
-//   만드는 중일 때만 보인다: 불러온 스플랫이 떠 있는데 "사진을 기다린다" 가 나오면 안 온 것처럼 읽힌다
-inline bool making_splats(const std::string& message) { return message.starts_with("만드는 중"); }
+//   만드는 중이거나 탈이 났을 때 (level > 0: 멈췄다 · 맞는 사진이 없다 …) 만 보인다: 불러온 스플랫이 떠 있는데 "사진을 기다린다" 가 나오면 안 온 것처럼 읽힌다
+inline bool shows_splats(int level, const std::string& message) { return level > 0 || message.starts_with("만드는 중"); }
 inline constexpr const char* kSplatsProgressHelp = "지도를 저장하면 그때까지 만든 스플랫이 들어간다 (끝까지 기다리지 않아도 된다)";
 inline std::string mesh_node(const std::string& mesh_topic) {
   const auto slash = mesh_topic.rfind('/');

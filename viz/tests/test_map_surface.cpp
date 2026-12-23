@@ -75,9 +75,9 @@ SRF_TEST(map_surface_screen_shows_how_far_the_splats_are) {
   srf_viz::tui::TuiDriver drive(app, 120, 30);
   drive.press("3");
   srf_engine::Node node(context, "other");
-  const auto tell = [&](const std::string& name, const std::string& message) {
+  const auto tell = [&](const std::string& name, const std::string& message, std::int8_t level = 0) {
     srf_engine::msgs::DiagnosticArray array;
-    array.status.push_back({0, name, message, "", {{"steps", "3500"}, {"steps_total", "10000"}, {"remaining_s", "240"}}});
+    array.status.push_back({level, name, message, "", {{"steps", "3500"}, {"steps_total", "10000"}, {"remaining_s", "240"}}});
     node.publish(srf_engine::DIAGNOSTICS_TOPIC_NAME, array);
   };
   tell("gaussian_splatting: 스플랫", "만드는 중 35 % · 약 4 분");
@@ -87,6 +87,8 @@ SRF_TEST(map_surface_screen_shows_how_far_the_splats_are) {
   tell("gaussian_splatting: 스플랫", "사진을 기다린다");  // 만드는 중일 때만: 불러온 스플랫이 안 온 것처럼 읽히지 않게
   for (int i = 0; i < 100 && drive.shows("만드는 중"); ++i) std::this_thread::sleep_for(10ms), drive.draw();
   CHECK(!drive.shows("만드는 중") && !drive.shows("사진을 기다린다"));
+  tell("gaussian_splatting: 스플랫", "멈췄다 — 까닭", 2);  // 탈이 났으면 보인다
+  CHECK(shows_soon(drive, "멈췄다 — 까닭"));
   tell("gaussian_splatting: 스플랫", "만드는 중 36 % · 약 4 분");
   CHECK(shows_soon(drive, "만드는 중 36 %"));
   for (int i = 0; i < 500 && drive.shows("만드는 중"); ++i) std::this_thread::sleep_for(10ms), drive.draw();

@@ -82,9 +82,9 @@ tui::Lines MapSurfacePage::center_lines() {
     if (!fill.now->initial.empty()) lines.push_back({.text = "설정 파일 값", .tone = core::Tone::Dim, .value = tui::fill_label(fill.now->initial)});
   }
   const auto dim = [&](const std::string& text) { lines.push_back({text, core::Tone::Dim}); };
-  if (const auto splats = splats_.current(); splats && making_splats(splats->message)) {
+  if (const auto splats = splats_.current(); splats && shows_splats(splats->level, splats->message)) {
     const double steps = std::atof(core::DeviceStatus::value(*splats, "steps").c_str()), total = std::atof(core::DeviceStatus::value(*splats, "steps_total").c_str());
-    lines.push_back({.text = "스플랫", .figure = core::Progress{total > 0.0 ? steps / total : 0.0}, .value = splats->message});
+    lines.push_back({.text = "스플랫", .tone = splats->level >= 2 ? core::Tone::Error : splats->level == 1 ? core::Tone::Warn : core::Tone::Normal, .figure = core::Progress{total > 0.0 ? steps / total : 0.0}, .value = splats->message});
     dim("지도를 저장하면 그때까지 만든 스플랫이 들어간다");
   }
   if (fills_[0].now->value.empty()) dim("면을 만드는 노드가 없다"), dim(fills_[0].node), dim("불러온 지도의 구멍은 web · Qt 의 3D 지도에서 메워 본다");

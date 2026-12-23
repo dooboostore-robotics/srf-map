@@ -185,19 +185,19 @@ function loadedFillChooser(parent) {
   show();
 }
 
-// 스플랫을 얼마나 만들었나: 스플랫 노드의 진단에 온 글 그대로 (1 초마다). 만드는 중일 때만 — 기다린다 · 다 만들었다 · 꺼짐, 3 초 넘게 소식이 없으면 감춘다
+// 스플랫을 얼마나 만들었나: 스플랫 노드의 진단에 온 글 그대로 (1 초마다). 만드는 중이거나 탈이 났을 때 (level > 0) 만 — 기다린다 · 다 만들었다 · 꺼짐, 3 초 넘게 소식이 없으면 감춘다
 function splatsProgress(parent, node) {
-  const text = element('span', 'value'), told = new Map();  // 로봇 꼬리표 → { message, at }
+  const text = element('span', 'value'), told = new Map();  // 로봇 꼬리표 → { message, level, at }
   text.title = '지도를 저장하면 그때까지 만든 스플랫이 들어간다 (끝까지 기다리지 않아도 된다)';
   parent.append(text);
   const show = () => {
     const one = told.get(host.reference() ?? '') ?? (host.reference() ? null : [...told.values()].at(-1));
-    text.hidden = !one?.message.startsWith('만드는 중') || performance.now() - one.at > 3000;
+    text.hidden = !(one?.level > 0 || one?.message.startsWith('만드는 중')) || performance.now() - one.at > 3000;
     if (!text.hidden) text.textContent = '스플랫 ' + one.message;
   };
   host.onTopic('diagnostics', (message, origin = '') => {
     const status = message.status.find((one) => one.name === node + ': 스플랫');
-    if (status) { told.set(origin, { message: status.message, at: performance.now() }); show(); }
+    if (status) { told.set(origin, { message: status.message, level: status.level, at: performance.now() }); show(); }
   }, { allOrigins: true });
   window.addEventListener('robot-focus', show);
   setInterval(show, 1000);

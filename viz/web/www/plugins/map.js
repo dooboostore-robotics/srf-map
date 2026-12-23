@@ -175,7 +175,10 @@ function initMapPicker() {
   host.addSceneControl(box);
 
   let choices = new Map();  // 값 → { kind: 'own' | 'live' | 'map', origin?, name?, robots: [{origin, name}], ids? }
-  let pick = (() => { try { return JSON.parse(localStorage.getItem('srf.mapPick') || 'null'); } catch { return null; } })();  // {kind, origin?, ids?, name?}
+  // 고른 것 (주소의 floor): 'live,로봇' = 그 로봇의 지금 지도, 'map,로봇,지도 이름,origin,id' = 저장된 지도. null = 로봇마다 자기 지도
+  const nameOf = (origin) => origin.split('#')[0];
+  const [kind, robot, name, mapOrigin, mapId] = host.urlState.list('floor');
+  let pick = kind === 'live' || kind === 'map' ? { kind, robot, name, ids: mapId ? { origin: mapOrigin, id: mapId } : null } : null;
   let signature = '';
   function render() {
     const robots = (host.robots?.() ?? []).map((robot) => robot.origin);
@@ -228,17 +231,17 @@ function initMapPicker() {
   // 저장한 고르기 → 지금 목록의 값 (같은 지도는 origin · id 로 찾는다 — 로봇이 바뀌거나 공통으로 묶여도 그대로)
   function valueOfPick() {
     if (!pick || pick.kind === 'own') return 'own';
-    if (pick.kind === 'live') return choices.has('live:' + pick.origin) ? 'live:' + pick.origin : 'own';
     for (const [value, choice] of choices) {
-      if (choice.kind !== 'map') continue;
-      if (pick.ids?.id ? choice.ids?.id === pick.ids.id && choice.ids?.origin === pick.ids.origin : choice.robots.some((r) => r.origin === pick.origin && r.name === pick.name)) return value;
+      if (choice.kind !== pick.kind) continue;
+      if (pick.kind === 'live') { if (nameOf(choice.origin) === pick.robot) return value; continue; }
+      if (pick.ids?.id ? choice.ids?.id === pick.ids.id && choice.ids?.origin === pick.ids.origin : choice.robots.some((r) => nameOf(r.origin) === pick.robot && r.name === pick.name)) return value;
     }
     return 'own';
   }
   select.addEventListener('change', () => {
     const choice = choices.get(select.value) || { kind: 'own' };
-    pick = choice.kind === 'own' ? null : choice.kind === 'live' ? { kind: 'live', origin: choice.origin } : { kind: 'map', ids: choice.ids, origin: choice.robots[0].origin, name: choice.robots[0].name };
-    try { localStorage.setItem('srf.mapPick', JSON.stringify(pick)); } catch { /* 이번만 */ }
+    pick = choice.kind === 'own' ? null : { kind: choice.kind, robot: nameOf(choice.robots[0].origin), name: choice.robots[0].name, ids: choice.ids };
+    host.urlState.setList('floor', pick ? [pick.kind, pick.robot, ...(pick.kind === 'map' ? [pick.name, ...(pick.ids?.id ? [pick.ids.origin, pick.ids.id] : [])] : [])] : []);
     apply();
   });
 

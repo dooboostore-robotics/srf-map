@@ -58,11 +58,9 @@ export function init(host) {
   let data = { markers: [], zones: [] };
   let draft = [];      // 그리는 중인 점들
   let selected = '';   // 선택한 이름
-  // 지도에 그릴지: 끈 항목의 키('z:이름' 구역 · 'm:이름' 마커). 브라우저에 기억한다.
-  const HIDDEN_KEY = 'srf.markers.hidden';
-  let hidden = new Set();
-  try { hidden = new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]')); } catch { /* 저장소 없음 */ }
-  const saveHidden = () => { try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hidden])); } catch { /* 저장소 없음 */ } };
+  // 지도에 그릴지: 끈 항목의 키('z:이름' 구역 · 'm:이름' 마커). 주소 (markersoff) 에 남는다.
+  const hidden = new Set(host.urlState.list('markersoff'));
+  const saveHidden = () => host.urlState.setList('markersoff', hidden);
 
   const toolRow = row(body, '도구');
   toolRow.textContent = '';

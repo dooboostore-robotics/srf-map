@@ -1,3 +1,4 @@
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <chrono>
@@ -189,10 +190,11 @@ SRF_TEST(map_catalog_lists_maps_with_ids_as_json) {
   CHECK_EQ(std::string("00000000000000bb"), b["id"].as_string());
   // mesh: surface.ply 에 면이 있나. 저장한 뒤에 면이 더해지면 목록을 다시 낸다
   CHECK(!a["mesh"].as_bool(true) && !b["mesh"].as_bool(true));
-  CHECK(srf_engine::write_ply((directory / "a" / "surface.ply").string(), srf_engine::make_cloud({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}, {}, "map", 0.0), {{{0, 1, 2}}, 0}));
+  CHECK(srf_engine::write_ply((directory / "a" / "surface.ply").string(), srf_engine::make_cloud({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}, {}, "map", 0.0), {{{0, 1, 2}}, 1, "0.3"}));
   for (int i = 0; i < 20; ++i) time->advance(0.6), std::this_thread::sleep_for(std::chrono::milliseconds(5));
   const auto again = srf_engine::Json::parse(latest);
   CHECK(again && again->as_array()[0]["mesh"].as_bool(false) && !again->as_array()[1]["mesh"].as_bool(true));
+  CHECK(again && again->as_array()[0]["filled"].as_bool(false) && again->as_array()[0]["fill_holes"].as_string() == "0.3" && !again->as_array()[1]["filled"].is_bool());
   fs::remove_all(directory);
 }
 
@@ -320,9 +322,9 @@ SRF_TEST(map_server_publishes_the_faces_of_the_loaded_map) {
   int seen = 0, filled = 0;
   for (const auto& block : got.back().blocks) {
     triangles += block.triangles.size() / 3;
-    for (const auto& c : block.colors) seen += c.a > 0.85F && c.a < 0.95F, filled += c.a > 0.35F && c.a < 0.45F;
+    for (const auto& c : block.colors) seen += c.a > 0.85F && c.a < 0.95F, filled += c.a > 0.0F && c.a < 0.35F;
   }
-  CHECK(got.back().clear && triangles == 2 && seen == 3 && filled == 3);
+  CHECK(got.back().clear && triangles == 2 && seen == 3 && filled == 3);  // 채운 면의 a 에는 구멍의 지름이 실린다 (1.4 m → 0.29)
   CHECK_EQ(srf_map::LoadMapResponse::RESULT_SUCCESS, server.load("points/map.yaml").result);
   CHECK_EQ(std::size_t{3}, wait());
   CHECK(got.back().clear && got.back().blocks.empty());
@@ -397,4 +399,34 @@ SRF_TEST(map_server_topics_can_be_switched_off) {
   for (const char* name : {"enable_map_list", "enable_map_name", "enable_map_status", "enable_initialpose"}) CHECK(of_catalog.count(name) == 1);
   CHECK(context.parameters().declared("map_marker").count("enable_map_markers") == 1);
   fs::remove_all(directory);
+}
+
+// 면을 내는 타이머가 도는 동안 노드를 지운다 (App 이 아니라 도는 Context 안에서): 노드는 멤버를 지우기 전에 콜백을 기다려야 한다. 어기면 ASan 이 잡는다
+SRF_TEST(map_server_can_be_destroyed_while_it_sends_a_mesh) {
+  srf_engine::Context context;  // inline: 받는 쪽 콜백이 publish_mesh 안에서 돈다
+  auto server = std::make_unique<srf_map::MapServerNode>(context, "map_server");
+  srf_engine::Node monitor(context, "monitor");
+  std::atomic<bool> sending{false};
+  monitor.subscribe<srf_engine::msgs::nvblox_msgs::Mesh>(srf_engine::MAP_MESH_LOADED_TOPIC_NAME, [&](const srf_engine::msgs::nvblox_msgs::Mesh&) {
+    sending = true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }, srf_engine::QOS_KEEP_ALL);
+  for (int i = 0; i < 500 && !sending; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  CHECK(sending);
+  server.reset();
+}
+
+// 3D 지도를 받는 콜백 (큰 구름을 베낀다) 이 도는 동안 노드를 지운다: 받은 구름을 두 번 지워 앱의 힙이 깨졌다 (2026-12-23). 어기면 ASan 이 잡는다
+SRF_TEST(map_saver_can_be_destroyed_while_it_takes_a_surface) {
+  srf_engine::Context::Options options;
+  options.executor_threads = 1;
+  srf_engine::Context context(options);
+  auto saver = std::make_unique<srf_map::MapSaverNode>(context, "map_saver");
+  context.topics().publish(srf_engine::MAP_SURFACE_TOPIC_NAME, srf_engine::msgs::PointCloud2{}, srf_engine::QOS_SENSOR_DATA);  // 노드가 쥐고 있을 앞의 구름
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  srf_engine::msgs::PointCloud2 cloud;
+  cloud.data.assign(std::size_t{64} << 20, 1);
+  context.topics().publish(srf_engine::MAP_SURFACE_TOPIC_NAME, std::move(cloud), srf_engine::QOS_SENSOR_DATA);
+  std::this_thread::sleep_for(std::chrono::milliseconds(5));  // 콜백이 베끼기 시작할 때까지
+  saver.reset();
 }

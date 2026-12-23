@@ -64,6 +64,14 @@ SRF_TEST(viz_mesh_resend_service_is_next_to_the_topic) {
   CHECK(resend_service("map_mesh_loaded") == "map_server/resend_mesh");
 }
 
+SRF_TEST(viz_knows_from_the_map_list_how_the_map_was_filled) {
+  CHECK(mesh_node("point_cloud_reconstruction/mesh") == "point_cloud_reconstruction" && mesh_node("mesh").empty());
+  const std::string list = R"([{"name":"a","mesh":true,"filled":true,"fill_holes":"0.3"},{"name":"b","mesh":true,"filled":false,"fill_holes":""},{"name":"c","mesh":true}])";
+  CHECK(saved_fill(list, "a").filled == true && saved_fill(list, "a").value == "0.3");
+  CHECK(saved_fill(list, "b").filled == false && saved_fill(list, "b").value.empty());
+  for (const char* unknown : {"c", "d", ""}) CHECK(!saved_fill(list, unknown).filled);
+}
+
 SRF_TEST(viz_knows_from_the_map_list_whether_the_map_has_faces) {
   const std::string list = R"([{"name":"a","mesh":true},{"name":"b","mesh":false},{"name":"c"}])";
   CHECK(saved_mesh(list, "a") == true && saved_mesh(list, "b") == false && saved_mesh(list, "") == false);

@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
-#include <set>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -12,6 +11,7 @@
 #include <vector>
 
 #include "srf_map/map_srv.hpp"
+#include "srf_engine/cloud_io.hpp"
 #include "srf_engine/node.hpp"
 #include "srf_tf/buffer.hpp"
 #include "srf_tf/tf_topics.hpp"
@@ -140,7 +140,7 @@ class MapCatalogNode final : public srf_engine::Node {
   std::string loaded_name_;
   std::vector<std::string> names_;
   std::map<std::string, MapIds> ids_;  // 지도 이름 → map.id (origin · id)
-  std::set<std::string> meshes_;  // surface.ply 에 면이 있는 지도 (mutex_)
+  std::map<std::string, srf_engine::PlyFaces> meshes_;  // surface.ply 에 면이 있는 지도 (mutex_)
   std::string status_ = "no map loaded";
 };
 

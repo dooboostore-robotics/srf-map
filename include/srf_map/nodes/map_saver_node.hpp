@@ -23,6 +23,7 @@ class MapSaverNode final : public srf_engine::Node {
  public:
   explicit MapSaverNode(srf_engine::Context& context, std::string name = "map_saver",
                     std::map<std::string, srf_engine::ParamValue> parameters = {});
+  ~MapSaverNode() override { shutdown(); }  // 타이머·구독 콜백이 멤버를 만지기 전에 멈춘다
 
   [[nodiscard]] bool save(const srf_map::SaveMapRequest& request);
 

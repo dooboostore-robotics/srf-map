@@ -391,7 +391,7 @@ std::string MapCatalogNode::status() const {
 void MapCatalogNode::refresh() {
   std::vector<std::string> found;
   std::map<std::string, MapIds> ids;
-  std::set<std::string> meshes;
+  std::map<std::string, srf_engine::PlyFaces> meshes;
   std::error_code error;
   const auto base = directory();
   if (std::filesystem::exists(base, error)) {
@@ -411,7 +411,7 @@ void MapCatalogNode::refresh() {
           if (!write_map_ids(entry.path(), map_ids)) map_ids = {};
         }
         ids[entry.path().filename().string()] = map_ids;
-        if (srf_engine::ply_has_faces((entry.path() / "surface.ply").string())) meshes.insert(entry.path().filename().string());
+        if (auto faces = srf_engine::read_ply_faces((entry.path() / "surface.ply").string()); faces.count > 0) meshes[entry.path().filename().string()] = std::move(faces);
       }
     }
   }
@@ -432,7 +432,7 @@ void MapCatalogNode::refresh() {
 }
 
 void MapCatalogNode::publish_list() {
-  srf_engine::Json list = srf_engine::Json::array();  // [{name, origin, id, mesh}, ...] 이름순 (names_ 가 정렬돼 있다)
+  srf_engine::Json list = srf_engine::Json::array();  // [{name, origin, id, mesh, filled, fill_holes}, ...] 이름순 (names_ 가 정렬돼 있다)
   {
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& name : names_) {
@@ -441,7 +441,9 @@ void MapCatalogNode::publish_list() {
       one["name"] = name;
       one["origin"] = found == ids_.end() ? std::string() : found->second.origin;
       one["id"] = found == ids_.end() ? std::string() : found->second.id;
-      one["mesh"] = meshes_.count(name) != 0;
+      const auto mesh = meshes_.find(name);
+      one["mesh"] = mesh != meshes_.end();
+      if (mesh != meshes_.end()) one["filled"] = mesh->second.filled, one["fill_holes"] = mesh->second.fill;
       list.push(std::move(one));
     }
   }

@@ -33,6 +33,7 @@ class MapServerNode final : public srf_engine::Node {
  public:
   explicit MapServerNode(srf_engine::Context& context, std::string name = "map_server",
                      std::map<std::string, srf_engine::ParamValue> parameters = {});
+  ~MapServerNode() override { shutdown(); }  // 타이머·구독 콜백이 멤버를 만지기 전에 멈춘다
 
   [[nodiscard]] srf_map::LoadMapResponse load(const std::string& url);
   void unload();

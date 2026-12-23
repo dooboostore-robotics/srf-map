@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -28,6 +29,7 @@
 #include "srf_viz/core/block_mesh.hpp"
 #include "srf_viz/core/fill_choice.hpp"
 #include "srf_viz/core/hole_fill.hpp"
+#include "srf_viz/core/splats.hpp"
 #include "srf_viz/qt/background.hpp"
 #include "srf_viz/qt/fill_box.hpp"
 #include "srf_viz/qt/point_cloud_view.hpp"
@@ -45,14 +47,10 @@ namespace msgs = srf_engine::msgs;
 
 namespace {
 
-// 구멍 채우기 칸 둘 (기준 ★ 의 재구성 노드 · 불러온 면) — 화면 스레드만
-struct Fill {
-  std::map<std::string, srf_viz::core::FillChoice> by_robot;  // 로봇 이름 → 그 로봇의 칸 (앱이 [시작] 에서 새 id 로 다시 떠도 고른 값이 남는다)
-  srf_viz::core::FillChoice* now = &by_robot[""];
-  std::string app;                // 지금 칸의 로봇 "이름#id"
-  QString error;                  // 노드가 거절한 까닭
-  int turn = 0;                   // 늦게 온 답이 새 값을 덮지 않게
-  srf_viz::core::FillChoice loaded;  // 불러온 면: 값은 QSettings 의 map_surface/fill/<로봇>
+// 불러온 면의 구멍 채우기 칸 — 화면 스레드만
+struct LoadedFill {
+  std::string app;                   // 지금 칸의 로봇 "이름#id"
+  srf_viz::core::FillChoice choice;  // 값은 QSettings 의 map_surface/fill/<로봇>
   std::string done;                  // 메웠거나 메우는 중인 것 "면의 판 지름". "" = 저장된 그대로
   std::optional<std::size_t> holes;  // 메운 구멍의 수. nullopt = 메우는 중
   std::size_t revision = 0;          // 받은 불러온 면의 판 · 그것이 바뀐 때부터
@@ -60,7 +58,103 @@ struct Fill {
   [[nodiscard]] QString key() const { return QString::fromStdString("map_surface/fill/" + app.substr(0, app.find('#'))); }
 };
 
+// 노드의 fill_holes 를 보고 바꾸는 칸 (재구성 노드 · 스플랫 노드). 값은 기준 ★ 의 노드에서 읽고 (5 초마다 — 다른 화면이 바꾼 것 · 늦게 붙은 노드), 바꾸기는 대상 모두에게. 노드가 없으면 칸이 없다
+class NodeFill final : public QObject {
+ public:
+  // node() = 노드 이름, late() = 노드가 있는 것을 안다 (답이 늦은 것뿐이다)
+  NodeFill(VizModel& model, const QString& label, const QString& help, std::function<std::string()> node, std::function<bool()> late, QWidget* parent)
+      : QObject(parent), model_(model), node_(std::move(node)), late_(std::move(late)), box_(new FillBox(label, help, [this](std::string value) { pick(std::move(value)); }, parent)) {
+    box_->hide();
+  }
+  [[nodiscard]] FillBox* box() const { return box_; }
+
+  void restart() {  // 다른 로봇
+    now_ = &by_robot_[model_.focus_robot()];
+    now_->value.clear(), error_.clear();
+    box_->reset();
+    show();
+    read();
+  }
+  void forget() { by_robot_.clear(), now_ = &by_robot_[""]; }  // 다른 노드
+
+  void read() {
+    if (box_->busy()) return;
+    const std::string node = node_(), robot = model_.focus_robot();
+    run_in_background(
+        this, [&model = model_, node, to = filter_of(robot)] {
+          std::pair<std::string, std::string> values;  // 지금 · 켤 때
+          if (node.empty()) return values;
+          const srf_engine::net::detail::PublishTargetScope scope(to);
+          const auto text = [&](const char* name) {
+            const auto value = model.get_parameter(node, name);
+            const auto* found = value ? std::get_if<std::string>(&*value) : nullptr;
+            return found != nullptr ? *found : std::string();
+          };
+          values.first = text(kFillParameter);
+          if (!values.first.empty()) values.second = text(kFillInitial);
+          return values;
+        },
+        [this, robot, turn = ++turn_](std::optional<std::pair<std::string, std::string>> values, const std::string&) {
+          if (turn != turn_ || !values || (values->first.empty() && late_())) return;  // 답이 늦은 것이면 그대로 둔다
+          const std::string send = now_->read(values->first, values->second);
+          show();
+          if (!send.empty()) this->send(send, {filter_of(robot)});
+        });
+  }
+
+ private:
+  static srf_engine::net::AppFilter filter_of(const std::string& robot) { return robot.empty() ? srf_engine::net::AppFilter{} : srf_engine::net::app_named(robot); }
+  void show() {
+    box_->setVisible(!now_->value.empty());
+    box_->render(*now_, error_);
+  }
+  void pick(std::string value) {
+    now_->picked = value;
+    error_.clear();
+    send(value, model_.target_filters());
+  }
+  void send(const std::string& value, std::vector<srf_engine::net::AppFilter> filters) {
+    box_->set_busy(true);
+    run_in_background(
+        this, [&model = model_, node = node_(), value, filters = std::move(filters)] {  // 대상들의 노드에 → 거절한 까닭
+          std::string failures;
+          for (const auto& filter : filters) {
+            const srf_engine::net::detail::PublishTargetScope scope(filter);
+            std::string error;
+            if (!model.set_parameters(node, {{kFillParameter, value}}, error)) failures += (failures.empty() ? "" : " · ") + (filter.name.empty() ? "" : filter.name + ": ") + error;
+          }
+          return failures;
+        },
+        [this, value, turn = ++turn_](std::optional<std::string> failures, const std::string& error) {
+          box_->set_busy(false);
+          if (turn != turn_) return;  // 그 사이 로봇이 바뀌었다
+          error_ = QString::fromStdString(failures ? *failures : error);
+          if (error_.isEmpty()) now_->value = value;  // 받았다. 거절됐으면 옛 값
+          show();
+          read();
+        });
+  }
+
+  VizModel& model_;
+  std::function<std::string()> node_;
+  std::function<bool()> late_;
+  std::map<std::string, srf_viz::core::FillChoice> by_robot_;  // 로봇 이름 → 그 로봇의 칸 (앱이 [시작] 에서 새 id 로 다시 떠도 고른 값이 남는다)
+  srf_viz::core::FillChoice* now_ = &by_robot_[""];
+  QString error_;  // 노드가 거절한 까닭
+  int turn_ = 0;   // 늦게 온 답이 새 값을 덮지 않게
+  FillBox* box_;
+};
+
 constexpr std::size_t kLive = 0, kLoaded = 1;  // PointCloudView 의 층
+
+// 그 토픽의 큰 메시지를 받고 있으면 "40 %", 아니면 ""
+QString receiving(VizModel& model, const QString& topic) {
+  const auto* peers = model.node().context().peer_network();
+  if (peers == nullptr) return {};
+  for (const auto& message : peers->incoming())
+    if (message.topic == topic.toStdString()) return QString("%1 %").arg(100 * message.received / std::max<std::size_t>(message.total, 1));
+  return {};
+}
 
 // 구독 스레드가 푼 점 · 화면이 같이 본다.
 struct Surface {
@@ -70,6 +164,8 @@ struct Surface {
   BlockMesh live_mesh, loaded_mesh;  // 재구성 노드의 메시 · map_mesh_loaded
   BlockMesh loaded_holes;            // loaded_mesh 에 남은 구멍을 이 화면에서 메운 것
   std::size_t loaded_revision = 0;   // loaded_mesh 가 바뀔 때마다 는다
+  std::shared_ptr<const srf_viz::core::Splats> splats;  // map_splats_loaded. nullptr = 아직 안 왔다, 0 개 = 스플랫이 없는 지도
+  bool splats_wrong = false;  // 스플랫의 모양이 아니다
   std::string map_list;  // map_catalog: 저장된 지도들 · 지금 불러온 지도
   std::optional<std::string> map_name;
   bool dirty = false, mesh_dirty = false;
@@ -131,31 +227,61 @@ void MapSurfacePlugin::initialize(VizHost& host) {
     (*surface).*into = std::move(fresh);
     return true;
   };
-  // 바뀐 블록만, 여러 장으로 나뉘어 오므로 처음 · 빠졌을 때는 전체를 달라고 한다 (그 노드가 없으면 답이 없을 뿐이다). topic 이 비면 그만 받는다
-  const auto listen_to = [this, surface, take_mesh, &model](BlockMesh Surface::*into) {
-    return [this, surface, take_mesh, &model, into, subscription = std::make_shared<srf_engine::Subscription<msgs::nvblox_msgs::Mesh>>()](const QString& topic) {
-      subscription->cancel();
-      {
-        std::lock_guard<std::mutex> lock(surface->mutex);
-        ((*surface).*into).clear();
-        if (into == &Surface::loaded_mesh) ++surface->loaded_revision, surface->loaded_holes.clear();
-        surface->mesh_dirty = true;
-      }
-      if (topic.isEmpty()) return;
-      auto resend = [this, &model, service = resend_service(topic.toStdString())] {
-        run_in_background(
-            this, [&model, service] { return model.node().call_service<msgs::TriggerRequest, msgs::TriggerResponse>(service, {}).success; }, [](std::optional<bool>, const std::string&) {});
-      };
-      *subscription = model.node().subscribe<msgs::nvblox_msgs::Mesh>(
-          topic.toStdString(),
-          [take_mesh, resend, into](const msgs::nvblox_msgs::Mesh& message) {
-            if (!take_mesh(into, message)) resend();
-          },
-          srf_engine::QOS_KEEP_ALL);
-      resend();
+  // 지금 쌓는 면: 바뀐 블록만 오므로 처음 · 빠졌을 때는 전체를 달라고 한다 (그 노드가 없으면 답이 없을 뿐이다). topic 이 비면 그만 받는다
+  const auto listen_live = [this, surface, take_mesh, &model, subscription = std::make_shared<srf_engine::Subscription<msgs::nvblox_msgs::Mesh>>()](const QString& topic) {
+    subscription->cancel();
+    {
+      std::lock_guard<std::mutex> lock(surface->mutex);
+      surface->live_mesh.clear();
+      surface->mesh_dirty = true;
+    }
+    if (topic.isEmpty()) return;
+    auto resend = [this, &model, service = resend_service(topic.toStdString())] {
+      run_in_background(
+          this, [&model, service] { return model.node().call_service<msgs::TriggerRequest, msgs::TriggerResponse>(service, {}).success; }, [](std::optional<bool>, const std::string&) {});
     };
+    *subscription = model.node().subscribe<msgs::nvblox_msgs::Mesh>(
+        topic.toStdString(),
+        [take_mesh, resend](const msgs::nvblox_msgs::Mesh& message) {
+          if (!take_mesh(&Surface::live_mesh, message)) resend();
+        },
+        srf_engine::QOS_KEEP_ALL);
+    resend();
   };
-  const auto listen_live = listen_to(&Surface::live_mesh), listen_loaded = listen_to(&Surface::loaded_mesh);
+  // 불러온 면 · 스플랫 (메시지 하나가 수십 MB): 처음 고를 때 구독하고, 그 뒤로는 다른 Style 을 봐도 끊지 않는다 — 끊었다 다시 붙으면 로봇이 전부 다시 보낸다. 토픽 · 로봇이 바뀌면 새로
+  const auto listen_loaded = [surface, take_mesh, &model, now = std::make_shared<QString>(), subscription = std::make_shared<srf_engine::Subscription<msgs::nvblox_msgs::Mesh>>()](const QString& topic) {
+    const QString want = topic + ' ' + QString::fromStdString(model.focus_robot());
+    if (topic.isEmpty() || std::exchange(*now, want) == want) return;
+    subscription->cancel();
+    {
+      std::lock_guard<std::mutex> lock(surface->mutex);
+      surface->loaded_mesh.clear(), surface->loaded_holes.clear(), ++surface->loaded_revision;
+      surface->mesh_dirty = true;
+    }
+    *subscription = model.node().subscribe<msgs::nvblox_msgs::Mesh>(
+        topic.toStdString(), [take_mesh](const msgs::nvblox_msgs::Mesh& message) { take_mesh(&Surface::loaded_mesh, message); }, srf_engine::QOS_LATCHED);
+  };
+  const auto listen_splats = [surface, &model, now = std::make_shared<QString>(), subscription = std::make_shared<srf_engine::Subscription<msgs::PointCloud2>>()](const QString& topic) {
+    const QString want = topic + ' ' + QString::fromStdString(model.focus_robot());
+    if (topic.isEmpty() || std::exchange(*now, want) == want) return;
+    subscription->cancel();
+    {
+      std::lock_guard<std::mutex> lock(surface->mutex);
+      surface->splats.reset(), surface->splats_wrong = false;
+      surface->mesh_dirty = true;
+    }
+    *subscription = model.node().subscribe<msgs::PointCloud2>(
+        topic.toStdString(),
+        [surface, &model](const msgs::PointCloud2& cloud) {
+          if (!model.from_focus()) return;
+          auto splats = srf_viz::core::decode_splats(cloud);
+          std::lock_guard<std::mutex> lock(surface->mutex);
+          surface->splats_wrong = !splats;
+          surface->splats = splats ? std::make_shared<const srf_viz::core::Splats>(std::move(*splats)) : nullptr;
+          surface->mesh_dirty = true;
+        },
+        srf_engine::QOS_LATCHED);
+  };
   model.node().subscribe<msgs::PointCloud2>(
       srf_engine::MAP_SURFACE_LOADED_TOPIC_NAME,
       [surface, &model](const msgs::PointCloud2& cloud) {
@@ -182,13 +308,13 @@ void MapSurfacePlugin::initialize(VizHost& host) {
   }, srf_engine::QOS_LATCHED);
 
   auto* view = new PointCloudView();
-  const auto fill = std::make_shared<Fill>();
+  const auto fill = std::make_shared<LoadedFill>();
   auto* timer = new QTimer(view);
   QObject::connect(timer, &QTimer::timeout, view, [view, surface] {
     std::lock_guard<std::mutex> lock(surface->mutex);
     if (std::exchange(surface->mesh_dirty, false)) {
       view->set_layer_painted(kLive, !surface->live_mesh.empty());
-      view->set_layer_painted(kLoaded, !surface->loaded_mesh.empty());
+      view->set_layer_painted(kLoaded, !surface->loaded_mesh.empty() || (surface->splats && surface->splats->count() > 0));
       view->refresh();
     }
     if (!std::exchange(surface->dirty, false)) return;
@@ -198,11 +324,18 @@ void MapSurfacePlugin::initialize(VizHost& host) {
     view->set_caption(QString("live %1 · loaded %2 점").arg(view->layer(kLive).count()).arg(view->layer(kLoaded).count()));
   });
   timer->start(200);
-  view->set_painter([view, surface](const srf_viz::core::ScreenMatrix& screen, srf_viz::core::PointCanvas& canvas) {
-    if (view->style_name() != "Mesh") return;
-    std::lock_guard<std::mutex> lock(surface->mutex);
-    if (view->layer_visible(kLoaded)) surface->loaded_mesh.draw(screen, canvas), surface->loaded_holes.draw(screen, canvas);
-    if (view->layer_visible(kLive)) surface->live_mesh.draw(screen, canvas);
+  // 면 · 스플랫은 그 Style 을 고른 동안에만 있다
+  view->set_painter([view, surface](const srf_viz::core::ScreenMatrix& screen, srf_viz::core::PointCanvas& canvas, bool moving) {
+    std::unique_lock<std::mutex> lock(surface->mutex);
+    if (view->style_name() == "Mesh") {
+      if (view->layer_visible(kLoaded)) surface->loaded_mesh.draw(screen, canvas), surface->loaded_holes.draw(screen, canvas);
+      if (view->layer_visible(kLive)) surface->live_mesh.draw(screen, canvas);
+    }
+    const auto splats = surface->splats;
+    lock.unlock();
+    if (view->style_name() != "Splats" || !splats || splats->count() == 0 || !view->layer_visible(kLoaded)) return false;
+    splats->draw(screen, canvas, moving ? 2 : 1);  // 50 만 개 · 1280 x 800: 다 그리면 초에 5 장, 반으로 줄이면 10 장 (24 스레드)
+    return moving;
   });
   auto in_scene = std::make_shared<bool>(true);
   const QPointer<PointCloudView> guard(view);
@@ -227,15 +360,10 @@ void MapSurfacePlugin::initialize(VizHost& host) {
   bar->addWidget(live);
   bar->addWidget(loaded);
   bar->addWidget(also);
-  bar->addWidget(view->style_controls("map_surface", {"Points", "Boxes", "Voxels", "Mesh"}));
-  const auto pick_fill = std::make_shared<std::function<void(std::string)>>();
-  auto* holes = new FillBox("구멍 채우기", kFillHelp, [pick_fill](std::string value) { (*pick_fill)(std::move(value)); }, tab_);
-  holes->hide();
-  bar->addWidget(holes);
+  bar->addWidget(view->style_controls("map_surface", {"Points", "Boxes", "Voxels", "Mesh", "Splats"}));
   const auto pick_loaded = std::make_shared<std::function<void(std::string)>>();
   auto* loaded_holes = new FillBox("불러온 지도 구멍 채우기", kLoadedFillHelp, [pick_loaded](std::string value) { (*pick_loaded)(std::move(value)); }, tab_);
   loaded_holes->hide();
-  bar->addWidget(loaded_holes);
   bar->addWidget(fit);
   bar->addStretch();
   auto* topics = new QHBoxLayout();
@@ -244,12 +372,16 @@ void MapSurfacePlugin::initialize(VizHost& host) {
   auto* loaded_mesh = new TopicPicker(model, {"불러온 면", "nvblox_msgs/Mesh", srf_engine::MAP_MESH_LOADED_TOPIC_NAME, "map.mesh_loaded"}, tab_);
   topics->addWidget(points, 1);
   topics->addWidget(mesh, 1);
+  auto* loaded_splats = new TopicPicker(model, {"불러온 스플랫", "sensor_msgs/PointCloud2", srf_engine::MAP_SPLATS_LOADED_TOPIC_NAME, "map.splats"}, tab_);
   topics->addWidget(loaded_mesh, 1);
-  // 구멍 채우기: 값은 기준 ★ 의 노드에서 읽고 (5 초마다 — 다른 화면이 바꾼 것 · 늦게 붙은 노드), 바꾸기는 대상 모두에게. 불러온 면의 칸은 이 화면만: 남은 구멍을 작업 스레드에서 메운다
-  const auto show_fill = [view, surface, holes, loaded_holes, fill, scene = &host.scene()] {
-    holes->setVisible(!fill->now->value.empty());
-    holes->render(*fill->now, fill->error);
-    const std::string& value = fill->loaded.value;
+  topics->addWidget(loaded_splats, 1);
+  auto* live_fill = new NodeFill(model, "구멍 채우기", kFillHelp, [mesh] { return mesh_node(mesh->topic().toStdString()); }, [mesh] { return mesh->available() == true; }, tab_);
+  auto* splats_fill = new NodeFill(model, "스플랫 구멍 채우기", kSplatsFillHelp, [node = topics_.splats_node] { return node; }, [] { return false; }, tab_);
+  int place = bar->indexOf(fit);
+  for (QWidget* holes : {static_cast<QWidget*>(live_fill->box()), static_cast<QWidget*>(loaded_holes), static_cast<QWidget*>(splats_fill->box())}) bar->insertWidget(place++, holes);
+  // 불러온 면의 칸은 이 화면만: 남은 구멍을 작업 스레드에서 메운다
+  const auto show_loaded_fill = [view, surface, loaded_holes, fill, scene = &host.scene()] {
+    const std::string& value = fill->choice.value;
     const double diameter = QString::fromStdString(value).toDouble();  // "none" → 0
     bool known_mesh = false, faces = false;
     std::size_t revision = 0;
@@ -262,7 +394,7 @@ void MapSurfacePlugin::initialize(VizHost& host) {
     if (std::exchange(fill->revision, revision) != revision || !fill->quiet.isValid()) fill->quiet.start();
     const std::string want = diameter > 0.0 && faces ? std::to_string(revision) + " " + value : "";
     loaded_holes->setVisible(known_mesh || faces);
-    if (want != fill->done && (want.empty() || fill->quiet.elapsed() > 1000)) {  // 면은 여러 장으로 나뉘어 온다: 1 초 조용하면 다 온 것
+    if (want != fill->done && (want.empty() || fill->quiet.elapsed() > 1000)) {
       fill->done = want, fill->holes.reset();
       if (!want.empty())
         run_in_background(
@@ -284,91 +416,49 @@ void MapSurfacePlugin::initialize(VizHost& host) {
               scene->update();
             });
     }
-    loaded_holes->render(fill->loaded, diameter <= 0.0 || !faces ? QString() : fill->holes ? QString("%1 곳 메움").arg(*fill->holes) : QString("메우는 중"));
+    loaded_holes->render(fill->choice, diameter <= 0.0 || !faces ? QString() : fill->holes ? QString("%1 곳 메움").arg(*fill->holes) : QString("메우는 중"));
   };
-  const auto show = std::make_shared<std::function<void()>>(show_fill);
-  const auto filter_of = [](const std::string& robot) { return robot.empty() ? srf_engine::net::AppFilter{} : srf_engine::net::app_named(robot); };
-  // 대상들의 노드에 → 거절한 까닭 (작업 스레드)
-  const auto set_nodes = [&model](const std::string& node, const std::string& value, const std::vector<srf_engine::net::AppFilter>& filters) {
-    std::string failures;
-    for (const auto& filter : filters) {
-      const srf_engine::net::detail::PublishTargetScope scope(filter);
-      std::string error;
-      if (!model.set_parameters(node, {{kFillParameter, value}}, error)) failures += (failures.empty() ? "" : " · ") + (filter.name.empty() ? "" : filter.name + ": ") + error;
-    }
-    return failures;
-  };
-  const auto read_fill = std::make_shared<std::function<void()>>();
-  const auto send_fill = [view, mesh, holes, fill, show, read = std::weak_ptr(read_fill), set_nodes](const std::string& value, std::vector<srf_engine::net::AppFilter> filters) {
-    holes->set_busy(true);
-    run_in_background(
-        view, [set_nodes, node = mesh_node(mesh->topic().toStdString()), value, filters = std::move(filters)] { return set_nodes(node, value, filters); },
-        [holes, fill, show, read, value, turn = ++fill->turn](std::optional<std::string> failures, const std::string& error) {
-          holes->set_busy(false);
-          if (turn != fill->turn) return;  // 그 사이 로봇이 바뀌었다
-          fill->error = QString::fromStdString(failures ? *failures : error);
-          if (fill->error.isEmpty()) fill->now->value = value;  // 받았다. 거절됐으면 옛 값
-          (*show)();
-          if (const auto again = read.lock()) (*again)();
-        });
-  };
-  *read_fill = [&model, view, mesh, fill, show, filter_of, send_fill] {
-    const std::string node = mesh_node(mesh->topic().toStdString()), robot = model.focus_robot();
-    run_in_background(
-        view, [&model, node, to = filter_of(robot)] {
-          std::pair<std::string, std::string> values;  // 지금 · 켤 때
-          if (node.empty()) return values;
-          const srf_engine::net::detail::PublishTargetScope scope(to);
-          const auto text = [&](const char* name) {
-            const auto value = model.get_parameter(node, name);
-            const auto* found = value ? std::get_if<std::string>(&*value) : nullptr;
-            return found != nullptr ? *found : std::string();
-          };
-          values.first = text(kFillParameter);
-          if (!values.first.empty()) values.second = text(kFillInitial);
-          return values;
-        },
-        [mesh, fill, show, filter_of, send_fill, robot, turn = ++fill->turn](std::optional<std::pair<std::string, std::string>> values, const std::string&) {
-          if (turn != fill->turn || !values) return;
-          if (values->first.empty() && mesh->available() == true) return;  // 노드가 있는데 답이 늦은 것이면 그대로 둔다
-          const std::string send = fill->now->read(values->first, values->second);
-          (*show)();
-          if (!send.empty()) send_fill(send, {filter_of(robot)});
-        });
-  };
-  *pick_fill = [&model, fill, send_fill](std::string value) {
-    fill->now->picked = value;
-    fill->error.clear();
-    send_fill(value, model.target_filters());
-  };
-  *pick_loaded = [fill, show](std::string value) {
-    fill->loaded.value = value;
+  *pick_loaded = [fill, show_loaded_fill](std::string value) {
+    fill->choice.value = value;
     QSettings("srf", "viz").setValue(fill->key(), QString::fromStdString(value));
-    (*show)();
+    show_loaded_fill();
   };
-  fill->loaded.full = false;
-  const auto restart_fill = [&model, holes, loaded_holes, fill, show, read_fill] {
+  fill->choice.full = false;
+  const auto show_splats = [view, loaded_splats, listen_splats] { listen_splats(view->style_name() == "Splats" ? loaded_splats->topic() : QString()); };
+  const auto restart_fill = [&model, loaded_holes, live_fill, splats_fill, fill, show_loaded_fill, show_splats] {  // 다른 로봇
     fill->app = model.app_label(model.focus_robot());
-    fill->now = &fill->by_robot[model.focus_robot()];
-    fill->now->value.clear(), fill->error.clear();
     std::string error;
-    fill->loaded.value = srf_viz::core::fill_diameter(QSettings("srf", "viz").value(fill->key()).toString().toStdString(), error).value_or("none");
-    holes->reset(), loaded_holes->reset();
-    (*show)();
-    (*read_fill)();
+    fill->choice.value = srf_viz::core::fill_diameter(QSettings("srf", "viz").value(fill->key()).toString().toStdString(), error).value_or("none");
+    loaded_holes->reset();
+    show_loaded_fill();
+    live_fill->restart(), splats_fill->restart();
+    show_splats();
   };
   auto* fill_timer = new QTimer(view);
-  QObject::connect(fill_timer, &QTimer::timeout, view, [&model, holes, fill, show, read_fill, restart_fill, ticks = 0]() mutable {
+  QObject::connect(fill_timer, &QTimer::timeout, view, [&model, live_fill, splats_fill, fill, show_loaded_fill, restart_fill, ticks = 0]() mutable {
     if (fill->app != model.app_label(model.focus_robot())) return restart_fill();
-    if (++ticks % 10 == 0 && !holes->busy()) return (*read_fill)();
-    (*show)();
+    if (++ticks % 10 == 0) live_fill->read(), splats_fill->read();
+    show_loaded_fill();
   });
   fill_timer->start(500);
-  QObject::connect(mesh, &TopicPicker::changed, view, [fill, restart_fill] {  // 다른 노드다
-    fill->by_robot.clear();
-    restart_fill();
-  });
+  QObject::connect(mesh, &TopicPicker::changed, view, [live_fill] { live_fill->forget(), live_fill->restart(); });  // 다른 노드다
   restart_fill();
+  QObject::connect(view, &PointCloudView::style_changed, view, show_splats);
+  QObject::connect(loaded_splats, &TopicPicker::changed, view, show_splats);
+  // 스플랫은 고르기 전에는 받지 않는다 (50 만 개 = 52 MB). 다 오기 전에는 점으로 보이고 몇 % 인지 적는다 (web 과 같다)
+  QObject::connect(timer, &QTimer::timeout, view, [&model, view, surface, loaded_splats, scene = &host.scene(), shown = std::shared_ptr<const srf_viz::core::Splats>()]() mutable {
+    std::lock_guard<std::mutex> lock(surface->mutex);
+    const auto here = surface->splats ? std::optional(surface->splats->count()) : std::nullopt;
+    const auto total = here.value_or(0) == 0 && surface->map_name ? saved_splats(surface->map_list, *surface->map_name) : here;
+    view->disable_style("Splats", total == 0U ? kNoSplats : "");
+    if (view->style_name() != "Splats") return view->tell("");
+    if (std::exchange(shown, surface->splats) != surface->splats) scene->update();
+    const QString coming = receiving(model, loaded_splats->topic());
+    view->tell(surface->splats_wrong                                                     ? "스플랫의 모양이 다르다"
+               : !coming.isEmpty()                                                       ? "스플랫 받는 중 " + coming
+               : total == 0U || surface->splats                                          ? ""
+                                                                                         : "스플랫 받는 중 …");
+  });
   QObject::connect(points, &TopicPicker::changed, view, [surface, listen_points](const QString& topic) {
     {
       std::lock_guard<std::mutex> lock(surface->mutex);
@@ -377,7 +467,7 @@ void MapSurfacePlugin::initialize(VizHost& host) {
     }
     listen_points(topic);
   });
-  // 면은 Mesh 를 고른 동안만 받는다: 받는 쪽이 있으면 재구성 노드는 면을 만들고 (CPU), map_server 는 지도의 면 전체 (수십 MB) 를 보낸다.
+  // 지금 쌓는 면은 Mesh 를 고른 동안만 (받는 쪽이 있으면 재구성 노드가 면을 만든다: CPU), 불러온 면은 처음 고를 때부터 받는다.
   //   면이 있는지는 받지 않고 안다: 내는 토픽의 목록 · map_list 의 "mesh" 칸. 모르면 고를 수 있고, 골라서 4 초 안에 안 오면 까닭을 적고 점으로 보인다 (web 과 같다)
   const auto wanted = std::make_shared<QElapsedTimer>();
   const auto listen_meshes = [view, mesh, loaded_mesh, listen_live, listen_loaded, wanted] {

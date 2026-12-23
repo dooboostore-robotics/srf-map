@@ -78,12 +78,13 @@ maps_directory/            (current working directory if empty)
 │   ├── map.id             ← origin and id of this map (two lines); the id is renewed on every save / edit
 │   ├── surface.ply        ← the 3D map, written on save by map_saver then overwritten at full density by cartographer's write_state, which also adds the faces in the background (`map_mesh_memory_mb`)
 │   ├── slam_state.bin     ← cartographer's visual landmarks (only with visual odometry)
+│   ├── splats.ply         ← gaussian splats (3DGS `.ply`), written by the splat node when map_saver has `splats_save_service` (`splats.ply.bak`: those of the map saved here before)
 │   ├── keyframe_clouds.bin ← the cloud and sensor pose of every keyframe, for rebuilding the surface later (when cartographer builds the 3D map, or its `map_mesh_memory_mb` is set)
 │   └── markers.yaml       ← read and written by map_marker
 └── map_20261129_101500/   ← saving without a name uses a timestamp name
 ```
 
-- **List**: every `list_period` seconds, collects and sorts the names of folders under `maps_directory` that contain `map.yaml`, and publishes them on `map_list` only when the list changes: a JSON array sorted by name, `[{"name": "office", "origin": "…", "id": "…", "mesh": true}, …]` (`mesh`: its `surface.ply` has faces, and then `filled`: some of them fill holes, `fill_holes`: the `fill_holes_3d` it was saved with, `""` when the file does not say; `origin` · `id` are `""` for a map without an id, see "Map ids").
+- **List**: every `list_period` seconds, collects and sorts the names of folders under `maps_directory` that contain `map.yaml`, and publishes them on `map_list` only when the list changes: a JSON array sorted by name, `[{"name": "office", "origin": "…", "id": "…", "mesh": true, "splats": 0}, …]` (`splats`: the number of splats in its `splats.ply`; `mesh`: its `surface.ply` has faces, and then `filled`: some of them fill holes, `fill_holes`: the `fill_holes_3d` it was saved with, `""` when the file does not say; `origin` · `id` are `""` for a map without an id, see "Map ids").
 - **Naming rules**: must be non-empty, not `.` or `..`, and contain no `/` or `\`. If a request comes with a suffix such as `office/map.yaml` (load, delete) or `office/map` (save), the suffix is stripped and only the name is used.
 
 ### Map ids (`map.id`)
@@ -158,7 +159,7 @@ Saves write to a temporary file (`.tmp`) and rename it — if power is lost mid-
 
 | Direction | Name | Type | QoS | Description |
 |---|---|---|---|---|
-| Out | value of `map_list_topic` (default `map_list`) | `std_msgs/String` (JSON `[{name, origin, id, mesh}]`) | `QOS_LATCHED` | Every map with its origin and id, sorted by name (see "List", "Map ids") |
+| Out | value of `map_list_topic` (default `map_list`) | `std_msgs/String` (JSON `[{name, origin, id, mesh, splats}]`) | `QOS_LATCHED` | Every map with its origin and id, sorted by name (see "List", "Map ids") |
 | Out | value of `map_name_topic` (default `map_name`) | `std_msgs/String` | `QOS_LATCHED` | Current map name (`""` if none) |
 | Out | value of `map_status_topic` (default `map_status`) | `std_msgs/String` | `QOS_LATCHED` | Latest result |
 | Out | `initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | `QOS_DEFAULT` | Start marker / restored pose |
@@ -170,7 +171,7 @@ Saves write to a temporary file (`.tmp`) and rename it — if power is lost mid-
 | Name | Request → Response |
 |---|---|
 | `<node_name>/load_map` | `srf_map::LoadMapRequest{map_url=name}` → `srf_map::LoadMapResponse{result}` |
-| `<node_name>/save_map` | `srf_map::SaveMapRequest{map_url=name, …}` → `srf_map::SaveMapResponse{result}` |
+| `<node_name>/save_map` | `srf_map::SaveMapRequest{map_url=name, …}` → `srf_map::SaveMapResponse{result, message}` |
 | `<node_name>/delete_map` | `srf_map::DeleteMapRequest{map_url=name}` → `srf_map::DeleteMapResponse{result, message}` |
 | `<node_name>/unload_map` | `std_msgs/Empty` → `std_msgs/Empty` |
 | `<node_name>/set_slam_mode` | `std_msgs/String{mapping\|localization\|idle}` → `std_msgs/Bool` |

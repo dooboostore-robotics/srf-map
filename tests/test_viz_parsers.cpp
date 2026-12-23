@@ -61,7 +61,9 @@ SRF_TEST(viz_marker_draw_color_footprint_label) {
 SRF_TEST(viz_mesh_resend_service_is_next_to_the_topic) {
   CHECK(resend_service("point_cloud_reconstruction/mesh") == "point_cloud_reconstruction/resend_mesh");
   CHECK(resend_service("mesh") == "resend_mesh");
-  CHECK(resend_service("map_mesh_loaded") == "map_server/resend_mesh");
+  CHECK(srf_map::viz::saved_splats(R"([{"name":"a","splats":7},{"name":"b"}])", "a") == 7u);
+  CHECK(!srf_map::viz::saved_splats(R"([{"name":"a","splats":7},{"name":"b"}])", "b"));
+  CHECK(srf_map::viz::saved_splats("", "") == 0u);
 }
 
 SRF_TEST(viz_knows_from_the_map_list_whether_the_map_has_faces) {

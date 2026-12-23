@@ -37,6 +37,7 @@ sequenceDiagram
 4. **Thresholds**: uses the request's `free_thresh`/`occupied_thresh` if greater than 0, otherwise the parameter defaults.
 5. **Write**: writes `<path>.pgm` and `<path>.yaml` with [map_io](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_io.md)'s `save_map` (creating the folder if needed).
 6. **3D map (optional)**: the node keeps the latest point cloud from `map_surface_topic` (default `map_surface`, `""` = off; a streaming topic, so it is subscribed all the time). If one has arrived, it is written next to the map as `surface.ply` (binary PLY: x · y · z, red · green · blue). Failing to write it does not fail the save. This topic carries the thinned live cloud; when saving through [map_catalog](map_catalog.md), cartographer's `write_state` then overwrites `surface.ply` with the full-density points.
+7. **Gaussian splats (optional)**: with `splats_save_service` set (for example `gaussian_splatting/save`), the splat node is asked in the background to write `splats.ply` into the same folder, once the faces of this save are in `surface.ply` (or after `splats_save_wait` s, for an app that makes none). The save answers before that and succeeds without it: why splats are missing is in `<node>: 스플랫 저장` on `diagnostics`, and in `message` when the service is not there. A `splats.ply` of the map saved here before is moved to `splats.ply.bak` first, so old splats never lie next to a new map. A splat node in another App may take longer than `rpc_timeout_sec` (filling holes takes tens of seconds): the saver then watches for the finished file, up to 10 minutes. Both Apps must see the same disk.
 
 ## Interface
 
@@ -51,7 +52,7 @@ sequenceDiagram
 
 | Name | Request → Response | Description |
 |---|---|---|
-| `<node_name>/save_map` (default `map_saver/save_map`) | `srf_map::SaveMapRequest` → `srf_map::SaveMapResponse{result}` | Save |
+| `<node_name>/save_map` (default `map_saver/save_map`) | `srf_map::SaveMapRequest` → `srf_map::SaveMapResponse{result, message}` | Save. `message`: what is missing although the map was saved |
 
 `SaveMapRequest` fields and defaults: `map_topic="map"`, `map_url="map"`, `image_format="pgm"`, `map_mode="trinary"`, `free_thresh=0.0`, `occupied_thresh=0.0` (0 means use the parameter default).
 
@@ -64,6 +65,8 @@ sequenceDiagram
 | `occupied_thresh_default` | double | `0.65` | 0 < x < 1 | |
 | `maps_directory` | string | `""` | | Base for relative paths |
 | `map_surface_topic` | string | `"map_surface"` | | Read-only. `""` = no 3D map |
+| `splats_save_service` | string | `""` | | Service that writes the splats. `""` = none |
+| `splats_save_wait` | double | `30.0` | | Longest wait for the faces of this save (s) |
 
 ## Example
 

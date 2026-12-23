@@ -2,17 +2,33 @@
 
 #include "srf_map/codecs.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
-#include <iterator>
+#include <fstream>
+#include <limits>
 #include <unordered_set>
 #include <utility>
 
 #include "srf_engine/cloud_io.hpp"
 #include "srf_map/map_io.hpp"
+#include "srf_map/splats_ply.hpp"
 #include "srf_engine/qos.hpp"
 
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
 namespace srf_map {
+namespace {
+// 큰 지도를 읽고 싼 임시는 놓아도 glibc 가 쥐고 있다 (사무실 면에서 약 200 MB): 운영체제에 돌려준다
+void give_back_memory() {
+#ifdef __GLIBC__
+  (void)::malloc_trim(0);
+#endif
+}
+}  // namespace
+
 
 MapServerNode::MapServerNode(srf_engine::Context& context, std::string name, std::map<std::string, srf_engine::ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)),
@@ -23,19 +39,19 @@ MapServerNode::MapServerNode(srf_engine::Context& context, std::string name, std
       loaded_surface_topic_(declare_parameter<std::string>("loaded_surface_topic", srf_engine::MAP_SURFACE_LOADED_TOPIC_NAME,
                                                            srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true})),
       loaded_mesh_topic_(declare_parameter<std::string>("loaded_mesh_topic", srf_engine::MAP_MESH_LOADED_TOPIC_NAME,
-                                                        srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true})) {
+                                                        srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true})),
+      loaded_splats_topic_(declare_parameter<std::string>("loaded_splats_topic", srf_engine::MAP_SPLATS_LOADED_TOPIC_NAME,
+                                                          srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true})) {
   switch_topic(topic_name_.value(), {.parameter = "enable_map", .warning = "그 뒤에 불러온 지도가 주행 · 위치 추정에 가지 않는다"});
   if (!loaded_surface_topic_.value().empty()) switch_topic(loaded_surface_topic_.value(), {.parameter = "enable_map_surface_loaded"});  // 끌 때 빈 것을 내지 않는다: 재구성 노드가 쌓던 3D 지도를 비운다
-  if (!loaded_mesh_topic_.value().empty()) {
-    switch_topic(loaded_mesh_topic_.value(), {.parameter = "enable_map_mesh_loaded"});
-    mesh_publisher_ = create_publisher<srf_engine::msgs::nvblox_msgs::Mesh>(loaded_mesh_topic_.value(), srf_engine::QOS_KEEP_ALL);  // 여러 장으로 나뉜다: latch 는 마지막 한 장뿐이라 못 쓴다
-    create_service<srf_engine::msgs::TriggerRequest, srf_engine::msgs::TriggerResponse>(this->name() + "/resend_mesh", [this](const srf_engine::msgs::TriggerRequest&) {
-      std::lock_guard<std::mutex> lock(mesh_mutex_);
-      mesh_resend_ = true;
-      return srf_engine::msgs::TriggerResponse{true, "불러온 지도의 면을 처음부터 다시 낸다"};
-    });
-    create_timer(0.1, [this] { publish_mesh(); });
-  }
+  const auto send_file = [this](SavedFile& saved, const std::string& topic, const char* parameter, auto read) {
+    if (topic.empty()) return;
+    using Message = decltype(read(std::string()));
+    switch_topic(topic, {.parameter = parameter});
+    create_timer(0.1, [this, &saved, read, publisher = create_publisher<Message>(topic, srf_engine::QOS_LATCHED)]() mutable { send_when_wanted(saved, publisher, read); });
+  };
+  send_file(mesh_file_, loaded_mesh_topic_.value(), "enable_map_mesh_loaded", [this](const std::string& ply) { return read_mesh(ply); });
+  send_file(splats_file_, loaded_splats_topic_.value(), "enable_map_splats_loaded", [this](const std::string& ply) { return read_splats(ply); });
   register_codecs();  // so remote peers can send these goals / calls
   load_service_ = create_service<srf_map::LoadMapRequest, srf_map::LoadMapResponse>(
       this->name() + "/load_map",
@@ -76,7 +92,8 @@ srf_map::LoadMapResponse MapServerNode::load(const std::string& url) {
     publish_grid(std::move(grid));
     const auto ply = (std::filesystem::path(path).parent_path() / "surface.ply").string();
     publish_surface(ply);  // 없으면 빈 것 (앞 지도의 3D 가 남지 않게)
-    set_mesh_file(ply);
+    set_file(mesh_file_, ply);
+    set_file(splats_file_, (std::filesystem::path(path).parent_path() / SPLATS_FILE_NAME).string());
     response.result = srf_map::LoadMapResponse::RESULT_SUCCESS;
   } catch (const std::filesystem::filesystem_error&) {
     response.result = srf_map::LoadMapResponse::RESULT_MAP_DOES_NOT_EXIST;
@@ -98,7 +115,8 @@ void MapServerNode::unload() {
   empty.info.origin.orientation.w = 1.0;
   publish_grid(std::move(empty));
   publish_surface("");
-  set_mesh_file("");
+  set_file(mesh_file_, "");
+  set_file(splats_file_, "");
   logger().info("map_server: unloaded");
 }
 
@@ -133,7 +151,7 @@ void MapServerNode::publish_surface(const std::string& ply) {
       logger().warn("map_server: 3D 지도를 읽지 못했다: %s", ply.c_str());
     }
   }
-  // shortcut: 한 프레임 상한 (32 MiB ≈ 200 만 점) 때문에 보내는 것만 솎는다 (파일은 그대로). 원본 밀도로 봐야 하면 나눠 보낸다
+  // shortcut: 화면 · 재구성이 받는 양을 묶으려 보내는 것만 솎는다 (파일은 그대로). 한 메시지의 상한 (max_message_size) 은 이보다 훨씬 크다
   constexpr std::size_t kMaxSentPoints = 1'500'000;
   if (points.size() > kMaxSentPoints) {
     thin_cloud(points, colors, kMaxSentPoints);
@@ -142,9 +160,28 @@ void MapServerNode::publish_surface(const std::string& ply) {
   publish(loaded_surface_topic_.value(), srf_engine::make_cloud(points, colors, frame_id_.value(), now()), srf_engine::QOS_LATCHED);
 }
 
-void MapServerNode::set_mesh_file(const std::string& ply) {
-  std::lock_guard<std::mutex> lock(mesh_mutex_);
-  mesh_file_ = ply, mesh_resend_ = true;
+void MapServerNode::set_file(SavedFile& saved, const std::string& ply) {
+  std::lock_guard<std::mutex> lock(saved.mutex);
+  saved.path = ply, saved.changed = true;
+}
+
+template <class Message, class Read>
+void MapServerNode::send_when_wanted(SavedFile& saved, srf_engine::Publisher<Message>& publisher, const Read& read) {
+  if (!publishes(publisher.topic())) return;
+  const bool wanted = publisher.get_subscription_count() > 0;
+  std::lock_guard<std::mutex> lock(saved.mutex);
+  std::error_code none;
+  const bool exists = !saved.path.empty() && std::filesystem::exists(saved.path, none);
+  const auto time = exists ? std::filesystem::last_write_time(saved.path, none) : std::filesystem::file_time_type{};
+  if (time != saved.time) saved.time = time, saved.changed = true;
+  if (!saved.changed) return;
+  if (exists && !wanted) {  // 볼 사람이 올 때 읽는다. 앞 지도의 것은 놓는다 (나중에 온 쪽이 그것을 받지 않게, 메모리도)
+    if (std::exchange(saved.held, false)) publisher.publish(read(std::string())), give_back_memory();
+    return;
+  }
+  saved.changed = false, saved.held = exists;
+  publisher.publish(read(exists ? saved.path : std::string()));
+  give_back_memory();
 }
 
 srf_engine::msgs::nvblox_msgs::Mesh MapServerNode::read_mesh(const std::string& ply) {
@@ -161,27 +198,25 @@ srf_engine::msgs::nvblox_msgs::Mesh MapServerNode::read_mesh(const std::string& 
   return none;
 }
 
-void MapServerNode::publish_mesh() {
-  constexpr std::size_t kMaxMessage = 2 * 1024 * 1024;  // 재구성 노드의 메시와 같게
-  const std::size_t receivers = publishes(mesh_publisher_.topic()) ? mesh_publisher_.get_subscription_count() : 0;
-  std::lock_guard<std::mutex> lock(mesh_mutex_);
-  const bool joined = receivers > mesh_receivers_;
-  mesh_receivers_ = receivers;
-  if (receivers == 0) {
-    mesh_parts_.clear();  // 다시 붙으면 처음부터
-    return;
+srf_engine::msgs::PointCloud2 MapServerNode::read_splats(const std::string& ply) {
+  srf_engine::msgs::PointCloud2 cloud;
+  cloud.header = {now(), frame_id_.value()};
+  if (ply.empty()) return cloud;
+  const auto header = read_splats_header(ply);
+  if (header && header->count * header->step <= std::numeric_limits<std::uint32_t>::max()) {
+    cloud.data.resize(header->count * header->step);
+    std::ifstream in(ply, std::ios::binary);
+    in.seekg(static_cast<std::streamoff>(header->begin));
+    if (in.read(reinterpret_cast<char*>(cloud.data.data()), static_cast<std::streamsize>(cloud.data.size()))) {
+      cloud.fields = header->fields, cloud.point_step = header->step;
+      cloud.width = static_cast<std::uint32_t>(header->count), cloud.row_step = static_cast<std::uint32_t>(cloud.data.size());
+      logger().info("map_server: 스플랫 %zu 개 (%s)", header->count, ply.c_str());
+      return cloud;
+    }
+    cloud.data = {};
   }
-  std::error_code none;
-  const auto time = mesh_file_.empty() ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(mesh_file_, none);
-  if (joined || mesh_resend_ || time != mesh_time_) {
-    mesh_resend_ = false, mesh_time_ = time;
-    auto parts = srf_engine::msgs::nvblox_msgs::split_mesh(read_mesh(mesh_file_), kMaxMessage);
-    mesh_parts_.assign(std::make_move_iterator(parts.begin()), std::make_move_iterator(parts.end()));
-  }
-  if (mesh_parts_.empty()) return;
-  mesh_parts_.front().seq = ++mesh_seq_;
-  mesh_publisher_.publish(std::move(mesh_parts_.front()));
-  mesh_parts_.pop_front();
+  logger().warn("map_server: 스플랫을 읽지 못했다: %s", ply.c_str());
+  return cloud;
 }
 
 void MapServerNode::publish_grid(srf_engine::msgs::OccupancyGrid grid) {

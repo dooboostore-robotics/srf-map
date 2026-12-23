@@ -30,6 +30,7 @@ struct SaveMapRequest {
 
 struct SaveMapResponse {
   bool result = false;
+  std::string message;  // 원본에 없는 칸: 지도는 저장했지만 빠진 것이 있을 때의 까닭 (스플랫). "" = 없다
 };
 
 struct DeleteMapRequest {

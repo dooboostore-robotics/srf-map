@@ -54,9 +54,11 @@ void register_codecs() {
         "nav2_msgs/srv/SaveMap_Response",
         [](srf_engine::net::RpcWriter& w, const srf_map::SaveMapResponse& value) {
           w.u8(value.result ? 1U : 0U);
+          w.str(value.message);
         },
         [](srf_engine::net::RpcReader& r, srf_map::SaveMapResponse& value) {
           value.result = r.u8() != 0;
+          value.message = r.str();
           return true;
         });
     srf_engine::net::register_rpc_codec<srf_map::DeleteMapRequest>(

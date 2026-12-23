@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <fstream>
 #include <chrono>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -15,6 +16,7 @@
 #include "srf_map/nodes/map_catalog_node.hpp"
 #include "srf_map/nodes/map_marker_node.hpp"
 #include "srf_map/map_io.hpp"
+#include "srf_map/splats_ply.hpp"
 #include "srf_map/nodes/map_saver_node.hpp"
 #include "srf_map/nodes/map_server_node.hpp"
 #include "srf_engine/qos.hpp"
@@ -49,6 +51,25 @@ fs::path temp_dir(const std::string& tag) {
 }
 
 }  // namespace
+
+namespace {
+// 만든 스플랫 (차수 1): 칸 값 = 스플랫 번호 × 100 + 칸 번호
+void write_test_splats(const fs::path& path, std::size_t count) {
+  std::vector<std::string> names{"x", "y", "z", "nx", "ny", "nz", "f_dc_0", "f_dc_1", "f_dc_2"};
+  for (int i = 0; i < 9; ++i) names.push_back("f_rest_" + std::to_string(i));
+  for (const char* name : {"opacity", "scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"}) names.emplace_back(name);
+  std::ofstream out(path, std::ios::binary);
+  out << "ply\nformat binary_little_endian 1.0\nelement vertex " << count << "\n";
+  for (const auto& name : names) out << "property float " << name << "\n";
+  out << "end_header\n";
+  std::vector<float> row(names.size());
+  for (std::size_t i = 0; i < count; ++i) {
+    for (std::size_t k = 0; k < row.size(); ++k) row[k] = static_cast<float>(i * 100 + k);
+    out.write(reinterpret_cast<const char*>(row.data()), static_cast<std::streamsize>(row.size() * 4));
+  }
+}
+}  // namespace
+
 
 SRF_TEST(map_server_thins_a_cloud_too_big_to_send) {
   std::vector<std::array<float, 3>> points;
@@ -195,6 +216,10 @@ SRF_TEST(map_catalog_lists_maps_with_ids_as_json) {
   const auto again = srf_engine::Json::parse(latest);
   CHECK(again && again->as_array()[0]["mesh"].as_bool(false) && !again->as_array()[1]["mesh"].as_bool(true));
   CHECK(again && again->as_array()[0]["filled"].as_bool(false) && again->as_array()[0]["fill_holes"].as_string() == "0.3" && !again->as_array()[1]["filled"].is_bool());
+  CHECK_EQ(std::int64_t{0}, again->as_array()[0]["splats"].as_int(-1));
+  write_test_splats(directory / "a" / "splats.ply", 3);
+  for (int i = 0; i < 20; ++i) time->advance(0.6), std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  CHECK_EQ(std::int64_t{3}, srf_engine::Json::parse(latest)->as_array()[0]["splats"].as_int(-1));
   fs::remove_all(directory);
 }
 
@@ -309,7 +334,7 @@ SRF_TEST(map_server_publishes_the_faces_of_the_loaded_map) {
   };
   CHECK_EQ(srf_map::LoadMapResponse::RESULT_SUCCESS, server.load("faces/map.yaml").result);
   srf_engine::Node monitor(context, "monitor");
-  monitor.subscribe<Mesh>(srf_engine::MAP_MESH_LOADED_TOPIC_NAME, [&](const Mesh& m) { std::lock_guard<std::mutex> lock(mutex); got.push_back(m); }, srf_engine::QOS_KEEP_ALL);
+  monitor.subscribe<Mesh>(srf_engine::MAP_MESH_LOADED_TOPIC_NAME, [&](const Mesh& m) { std::lock_guard<std::mutex> lock(mutex); got.push_back(m); }, srf_engine::QOS_LATCHED);
   monitor.subscribe<srf_engine::msgs::PointCloud2>("map_surface_loaded", [&](const srf_engine::msgs::PointCloud2& m) { std::lock_guard<std::mutex> lock(mutex); cloud_points = m.width; }, srf_engine::QOS_LATCHED);
   CHECK_EQ(std::size_t{1}, wait());  // 늦게 붙어도 "면 없음" 을 안다
   CHECK(got.back().clear && got.back().blocks.empty());
@@ -328,7 +353,7 @@ SRF_TEST(map_server_publishes_the_faces_of_the_loaded_map) {
   CHECK_EQ(srf_map::LoadMapResponse::RESULT_SUCCESS, server.load("points/map.yaml").result);
   CHECK_EQ(std::size_t{3}, wait());
   CHECK(got.back().clear && got.back().blocks.empty());
-  // 한 프레임의 상한 (32 MiB) 을 넘는 면: 여러 장으로 다 오고, 나중에 붙은 화면 · resend_mesh 에는 처음부터 다시
+  // 한 프레임의 상한 (32 MiB) 을 넘는 면도 메시지 하나. 나중에 붙은 화면은 저만 한 번 받는다 (앞의 화면에는 더 안 간다)
   std::vector<std::array<float, 3>> points;
   std::vector<std::array<std::uint32_t, 3>> triangles_big;
   constexpr std::uint32_t kSide = 1300;
@@ -340,32 +365,21 @@ SRF_TEST(map_server_publishes_the_faces_of_the_loaded_map) {
     }
   CHECK(13 * points.size() + 6 * triangles_big.size() > 32U * 1024 * 1024);
   CHECK(srf_engine::write_ply((directory / "points" / "surface.ply").string(), srf_engine::make_cloud(points, std::vector<std::array<std::uint8_t, 3>>(points.size(), {7, 8, 9}), "map", 0.0), {triangles_big, 0}, points.size()));
-  const auto whole = [&] {  // 마지막 clear 부터의 삼각형
-    (void)wait();
-    std::lock_guard<std::mutex> lock(mutex);
+  const auto count = [](const Mesh& mesh) {
     std::size_t sum = 0;
-    for (std::size_t i = 0; i < got.size(); ++i) {
-      if (got[i].clear) sum = 0;
-      std::size_t bytes = 0;
-      for (const auto& block : got[i].blocks) sum += block.triangles.size() / 3, bytes += 13 * block.vertices.size() + 2 * block.triangles.size();
-      CHECK(bytes < 3U * 1024 * 1024);
-      CHECK(i == 0 || got[i].seq == got[i - 1].seq + 1);
-    }
+    for (const auto& block : mesh.blocks) sum += block.triangles.size() / 3;
     return sum;
   };
-  CHECK_EQ(triangles_big.size(), whole());
-  const auto count = got.size();
-  CHECK((monitor.call_service<srf_engine::msgs::TriggerRequest, srf_engine::msgs::TriggerResponse>("map_server/resend_mesh", {}).success));
-  CHECK_EQ(triangles_big.size(), whole());
-  CHECK(got.size() > count + 10);
-  std::size_t late = 0;
+  CHECK_EQ(std::size_t{4}, wait());
+  CHECK(got.back().clear && count(got.back()) == triangles_big.size());
+  std::vector<std::size_t> late;
   srf_engine::Node second(context, "late_monitor");
-  second.subscribe<Mesh>(srf_engine::MAP_MESH_LOADED_TOPIC_NAME, [&](const Mesh& m) {
-    std::lock_guard<std::mutex> lock(mutex);
-    for (const auto& block : m.blocks) late += block.triangles.size() / 3;
-  }, srf_engine::QOS_KEEP_ALL);
-  CHECK_EQ(triangles_big.size(), whole());
-  CHECK_EQ(triangles_big.size(), late);
+  second.subscribe<Mesh>(srf_engine::MAP_MESH_LOADED_TOPIC_NAME, [&](const Mesh& m) { std::lock_guard<std::mutex> lock(mutex); late.push_back(count(m)); }, srf_engine::QOS_LATCHED);
+  CHECK_EQ(std::size_t{4}, wait());
+  CHECK(late == std::vector<std::size_t>{triangles_big.size()});
+  server.unload();
+  CHECK_EQ(std::size_t{5}, wait());
+  CHECK(got.back().clear && got.back().blocks.empty() && late.size() == 2 && late[1] == 0);
   fs::remove_all(directory);
 }
 
@@ -403,14 +417,14 @@ SRF_TEST(map_server_topics_can_be_switched_off) {
 
 // 면을 내는 타이머가 도는 동안 노드를 지운다 (App 이 아니라 도는 Context 안에서): 노드는 멤버를 지우기 전에 콜백을 기다려야 한다. 어기면 ASan 이 잡는다
 SRF_TEST(map_server_can_be_destroyed_while_it_sends_a_mesh) {
-  srf_engine::Context context;  // inline: 받는 쪽 콜백이 publish_mesh 안에서 돈다
+  srf_engine::Context context;  // inline: 받는 쪽 콜백이 내는 타이머 안에서 돈다
   auto server = std::make_unique<srf_map::MapServerNode>(context, "map_server");
   srf_engine::Node monitor(context, "monitor");
   std::atomic<bool> sending{false};
   monitor.subscribe<srf_engine::msgs::nvblox_msgs::Mesh>(srf_engine::MAP_MESH_LOADED_TOPIC_NAME, [&](const srf_engine::msgs::nvblox_msgs::Mesh&) {
     sending = true;
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  }, srf_engine::QOS_KEEP_ALL);
+  }, srf_engine::QOS_LATCHED);
   for (int i = 0; i < 500 && !sending; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
   CHECK(sending);
   server.reset();
@@ -429,4 +443,232 @@ SRF_TEST(map_saver_can_be_destroyed_while_it_takes_a_surface) {
   context.topics().publish(srf_engine::MAP_SURFACE_TOPIC_NAME, std::move(cloud), srf_engine::QOS_SENSOR_DATA);
   std::this_thread::sleep_for(std::chrono::milliseconds(5));  // 콜백이 베끼기 시작할 때까지
   saver.reset();
+}
+
+// splats.ply: 받는 쪽이 없으면 안 읽고, 붙으면 메시지 하나로 한 비트도 안 바뀌게. 늦게 온 쪽은 저만 · 파일이 바뀜 · 아무도 없을 때 바꾼 지도 · 스플랫이 없는 지도 · 끄기
+SRF_TEST(map_server_publishes_the_splats_of_the_loaded_map) {
+  using srf_engine::msgs::PointCloud2;
+  const fs::path directory = temp_dir("splats");
+  for (const char* name : {"with", "without"}) srf_map::save_map(make_grid(20, 10), (directory / name / "map").string());
+  constexpr std::size_t kCount = 50000;
+  write_test_splats(directory / "with" / "splats.ply", kCount);
+  const auto header = srf_map::read_splats_header((directory / "with" / "splats.ply").string());
+  CHECK(header && header->count == kCount && header->step == 104 && header->fields[17].name == "f_rest_8");
+  fs::copy_file(directory / "with" / "splats.ply", directory / "cut.ply");
+  fs::resize_file(directory / "cut.ply", fs::file_size(directory / "cut.ply") - 1);
+  CHECK(!srf_map::read_splats_header((directory / "cut.ply").string()));
+  CHECK(!srf_map::read_splats_header((directory / "none.ply").string()));
+  CHECK(srf_engine::write_ply((directory / "cloud.ply").string(), srf_engine::make_cloud({{1, 2, 3}}, {}, "map", 0.0)));
+  CHECK(!srf_map::read_splats_header((directory / "cloud.ply").string()));
+  auto time = std::make_shared<srf_engine::SimulatedTimeSource>(1.0);
+  srf_engine::Context::Options options;
+  options.time_source = time;
+  srf_engine::Context context(options);
+  srf_map::MapServerNode server(context, "map_server", {{"maps_directory", directory.string()}});
+  std::mutex mutex;
+  std::vector<PointCloud2> got;
+  const auto wait = [&] {
+    for (int i = 0; i < 20; ++i) time->advance(0.1), std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::lock_guard<std::mutex> lock(mutex);
+    return std::exchange(got, {});
+  };
+  const auto whole = [&](const std::vector<PointCloud2>& parts, std::size_t count) {
+    std::size_t row = 0;
+    for (const auto& part : parts) {
+      if (part.header.stamp != parts[0].header.stamp || part.header.frame_id != "map" || part.point_step != 104) return false;
+      std::vector<float> values(part.data.size() / 4);
+      std::memcpy(values.data(), part.data.data(), part.data.size());
+      for (std::size_t i = 0; i < part.width; ++i, ++row)
+        for (std::size_t k = 0; k < 26; ++k)
+          if (values[i * 26 + k] != static_cast<float>(row * 100 + k)) return false;
+    }
+    return row == count;
+  };
+  CHECK_EQ(srf_map::LoadMapResponse::RESULT_SUCCESS, server.load("with/map.yaml").result);
+  CHECK(wait().empty());
+  srf_engine::Node monitor(context, "monitor");
+  const auto take = [&](const PointCloud2& m) { std::lock_guard<std::mutex> lock(mutex); got.push_back(m); };
+  auto subscription = monitor.subscribe<PointCloud2>(srf_engine::MAP_SPLATS_LOADED_TOPIC_NAME, take, srf_engine::QOS_LATCHED);
+  const auto first = wait();
+  CHECK(first.size() == 1 && whole(first, kCount));
+  CHECK(wait().empty());
+  srf_engine::Node second(context, "second");
+  auto late = second.subscribe<PointCloud2>(srf_engine::MAP_SPLATS_LOADED_TOPIC_NAME, take, srf_engine::QOS_LATCHED);
+  CHECK(whole(wait(), kCount));  // 한 번 = 늦게 온 쪽에만
+  // 아무도 안 볼 때 지도를 바꾸면 앞의 것을 놓고, 다음에 온 쪽이 새 것을 받는다
+  late.cancel(), subscription.cancel();
+  CHECK_EQ(srf_map::LoadMapResponse::RESULT_SUCCESS, server.load("with/map.yaml").result);
+  CHECK(wait().empty());
+  subscription = monitor.subscribe<PointCloud2>(srf_engine::MAP_SPLATS_LOADED_TOPIC_NAME, take, srf_engine::QOS_LATCHED);
+  const auto back = wait();
+  CHECK(back.size() == 2 && back[0].width == 0 && whole({back[1]}, kCount));
+  const auto written = fs::last_write_time(directory / "with" / "splats.ply");
+  write_test_splats(directory / "with" / "splats.ply", 7);
+  fs::last_write_time(directory / "with" / "splats.ply", written + std::chrono::seconds(2));
+  CHECK(whole(wait(), 7));
+  CHECK_EQ(srf_map::LoadMapResponse::RESULT_SUCCESS, server.load("without/map.yaml").result);
+  const auto none = wait();
+  CHECK(none.size() == 1 && none[0].width == 0);
+  server.set_parameter("enable_map_splats_loaded", false);
+  CHECK_EQ(srf_map::LoadMapResponse::RESULT_SUCCESS, server.load("with/map.yaml").result);
+  CHECK(wait().empty());
+  server.set_parameter("enable_map_splats_loaded", true);
+  CHECK(whole(wait(), 7));
+  fs::remove_all(directory);
+}
+
+// 다른 App 의 첫 구독자 둘이 거의 동시에 와도 (읽고 싸는 중에 하나가 더 온다) 저마다 정확히 한 번
+SRF_TEST(map_server_first_two_viewers_at_once_get_the_splats_once_each) {
+  const fs::path directory = temp_dir("splats_two");
+  srf_map::save_map(make_grid(4, 3), (directory / "map").string());
+  constexpr std::size_t kCount = 60000;  // 6 MB
+  write_test_splats(directory / "splats.ply", kCount);
+  for (const std::string token : {"", "a-token-long-enough-for-the-check"}) {
+    for (int delay = 0; delay < 100; delay += 9) {
+      srf_engine::Context::Options options;
+      options.network.name = "robot", options.network.host = "127.0.0.1", options.network.port = 0, options.network.announce = false, options.network.token = token;
+      srf_engine::Context robot(options);
+      srf_map::MapServerNode server(robot, "map_server", {{"maps_directory", directory.string()}, {"yaml_filename", std::string("map.yaml")}});
+      std::atomic<int> got[2] = {0, 0}, bad{0};
+      std::vector<std::unique_ptr<srf_engine::Context>> viewers;
+      for (int i = 0; i < 2; ++i) {
+        srf_engine::Context::Options viewer;
+        viewer.network.name = "viewer" + std::to_string(i), viewer.network.receive_from_known_apps = true;
+        viewer.network.add_server("127.0.0.1", robot.peer_network()->port(), token);
+        viewers.push_back(std::make_unique<srf_engine::Context>(viewer));
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));  // 둘 다 붙은 뒤
+      for (int i = 0; i < 2; ++i) {
+        viewers[static_cast<std::size_t>(i)]->topics().subscribe<srf_engine::msgs::PointCloud2>(srf_engine::MAP_SPLATS_LOADED_TOPIC_NAME, [&got, &bad, i](const srf_engine::msgs::PointCloud2& m) { ++got[i], bad += m.width != kCount; }, srf_engine::QOS_LATCHED);
+        if (i == 0) std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+      }
+      for (int i = 0; i < 1000 && (got[0] == 0 || got[1] == 0); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      std::this_thread::sleep_for(std::chrono::milliseconds(150));
+      CHECK_EQ(1, got[0].load());
+      CHECK_EQ(1, got[1].load());
+      CHECK_EQ(0, bad.load());
+      viewers.clear();
+    }
+  }
+  fs::remove_all(directory);
+}
+
+// 스플랫 저장: 이 저장의 면이 들어온 뒤에 부르고, 답은 기다리지 않는다. 안 되면 까닭이 진단에. 앞 지도의 스플랫은 옆에 남지 않는다
+SRF_TEST(map_saver_asks_for_the_splats) {
+  const fs::path directory = temp_dir("save_splats"), room = directory / "room", splats = room / "splats.ply";
+  srf_engine::Context context;
+  srf_engine::Node world(context, "world");
+  world.publish("map", make_grid(20, 10), srf_engine::QOS_LATCHED);
+  std::atomic<int> count{5}, delay_ms{0}, calls{0};
+  std::atomic<bool> faces{false};
+  auto service = world.create_service<srf_engine::msgs::String, srf_engine::msgs::Bool>("gaussian_splatting/save", [&](const srf_engine::msgs::String& path) {
+    ++calls, faces = srf_engine::ply_has_faces((fs::path(path.data).parent_path() / "surface.ply").string());
+    const int n = count;
+    std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
+    if (n == 0) return srf_engine::msgs::Bool{false};
+    write_test_splats(path.data, static_cast<std::size_t>(n));
+    return srf_engine::msgs::Bool{true};
+  });
+  std::mutex mutex;
+  srf_engine::msgs::DiagnosticStatus status;
+  world.subscribe<srf_engine::msgs::DiagnosticArray>(srf_engine::DIAGNOSTICS_TOPIC_NAME, [&](const srf_engine::msgs::DiagnosticArray& m) {
+    std::lock_guard<std::mutex> lock(mutex);
+    for (const auto& s : m.status) if (s.name == "map_saver: 스플랫 저장") status = s;
+  });
+  const auto told = [&](std::uint8_t level, const std::string& text) {
+    for (int i = 0; i < 300; ++i) {
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (status.level == level && status.message.find(text) != std::string::npos) return true;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
+  };
+  const auto becomes = [&](std::size_t want) {
+    for (int i = 0; i < 400; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(10)))
+      if (const auto header = srf_map::read_splats_header(splats.string()); header && header->count == want) return true;
+    return false;
+  };
+  const auto add_faces = [&] { CHECK(srf_engine::write_ply((room / "surface.ply").string(), srf_engine::make_cloud({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}, {}, "map", 0.0), {{{0, 1, 2}}, 1, "full"})); };
+  const auto leftover = [&] {
+    for (const auto& entry : fs::directory_iterator(room)) if (entry.path().filename().string().starts_with("splats.saving")) return true;
+    return false;
+  };
+  srf_map::SaveMapRequest request;
+  request.map_url = "room/map";
+  {
+    srf_map::MapSaverNode saver(context, "map_saver", {{"maps_directory", directory.string()}, {"splats_save_service", "gaussian_splatting/save"}});
+    fs::create_directories(room);
+    add_faces();  // 앞 지도의 면: 이것을 보고 부르면 안 된다
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto first = saver.save(request);
+    CHECK(first.result && first.message.find("뒤에서") != std::string::npos);
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    CHECK(calls == 0 && told(1, "적는 중"));
+    add_faces();
+    CHECK(becomes(5) && faces && told(0, "저장했다"));
+    // 기다리는 사이 같은 이름으로 다시 저장하면 앞의 것은 부르지 않는다. 앞 지도의 스플랫은 치운다
+    CHECK(saver.save(request).result && !fs::exists(splats) && fs::exists(room / "splats.ply.bak"));
+    count = 6;
+    CHECK(saver.save(request).result);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    add_faces();
+    CHECK(becomes(6) && calls == 2 && !fs::exists(room / "splats.ply.bak"));
+    // 적는 사이 다시 저장하면 늦게 온 앞의 것은 버린다. 면을 안 만드는 앱 (splats_save_wait 안에 재료가 없다) 이면 그냥 부른다
+    saver.set_parameter("splats_save_wait", 0.2);
+    count = 7, delay_ms = 1500;
+    CHECK(saver.save(request).result);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    CHECK(calls == 3);
+    count = 0, delay_ms = 0;
+    CHECK(saver.save(request).result);
+    CHECK(told(1, "gaussian_splatting/save") && calls == 4 && !fs::exists(splats) && !leftover());
+    count = 8;
+    CHECK(saver.save(request).result && becomes(8));
+    saver.set_parameter("splats_save_wait", 30.0);
+    CHECK(saver.save(request).result);  // 기다리는 중에 노드를 지운다: 바로 끝난다
+  }
+  srf_map::MapSaverNode plain(context, "plain_saver", {{"maps_directory", directory.string()}});
+  write_test_splats(splats, 3);
+  const auto quiet = plain.save(request);
+  CHECK(quiet.result && quiet.message.empty() && !fs::exists(splats) && fs::exists(room / "splats.ply.bak"));
+  srf_map::MapSaverNode nobody(context, "lonely_saver", {{"maps_directory", directory.string()}, {"splats_save_service", "nobody/save"}});
+  const auto lonely = nobody.save(request);
+  CHECK(lonely.result && lonely.message.find("nobody/save") != std::string::npos);
+  {  // 스플랫 노드가 다른 앱에 있고 rpc_timeout_sec 보다 오래 걸린다: 답은 놓쳐도 다 적힌 파일은 받는다
+    count = 9, delay_ms = 1500;
+    srf_engine::Context::Options robot, other;
+    robot.network.host = "127.0.0.1", robot.network.port = 0, robot.network.announce = false;
+    srf_engine::Context far(robot);
+    auto slow = far.services().create_service<srf_engine::msgs::String, srf_engine::msgs::Bool>("far/save", [&](const srf_engine::msgs::String& path) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
+      write_test_splats(path.data, static_cast<std::size_t>(count));
+      return srf_engine::msgs::Bool{true};
+    });
+    other.network.servers = {"127.0.0.1:" + std::to_string(far.peer_network()->port())}, other.network.announce = false, other.network.rpc_timeout_sec = 0.3;
+    other.time_source = std::make_shared<srf_engine::SimulatedTimeSource>(5.0);  // 녹화 재생이 끝난 앱처럼 시계가 멈춰 있다: 타이머가 안 돌아도 결과는 진단에 나온다
+    srf_engine::Context here(other);
+    srf_engine::Node map(here, "world");
+    std::atomic<bool> saved{false};
+    map.subscribe<srf_engine::msgs::DiagnosticArray>(srf_engine::DIAGNOSTICS_TOPIC_NAME, [&](const srf_engine::msgs::DiagnosticArray& m) {
+      for (const auto& s : m.status) if (s.name == "map_saver: 스플랫 저장" && s.message == "저장했다") saved = true;
+    });
+    map.publish("map", make_grid(20, 10), srf_engine::QOS_LATCHED);
+    srf_map::MapSaverNode saver(here, "map_saver", {{"maps_directory", directory.string()}, {"splats_save_service", "far/save"}, {"splats_save_wait", 0.0}});
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));  // 이어질 때까지
+    CHECK(saver.save(request).result && becomes(9) && !leftover());
+    for (int i = 0; i < 200 && !saved; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    CHECK(saved);
+    // 답을 놓치고 기다리는 사이 같은 이름으로 다시 저장: 앞의 것을 기다리지 않고, 앞의 것이 뒤늦게 적은 파일은 이 지도의 것이 아니다
+    CHECK(saver.save(request).result);
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    count = 11, delay_ms = 100;
+    const auto again = std::chrono::steady_clock::now();
+    CHECK(saver.save(request).result && becomes(11) && std::chrono::steady_clock::now() - again < std::chrono::seconds(3));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    CHECK(becomes(11));
+  }
+  fs::remove_all(directory);
 }

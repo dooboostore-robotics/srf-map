@@ -44,6 +44,7 @@ option(SRF_MAP_BUILD_TESTS "Build srf_map tests" ${_srf_map_tests_default})
 add_library(srf_map STATIC
   src/codecs.cpp
   src/map_io.cpp
+  src/splats_ply.cpp
   src/nodes/map_marker_node.cpp
   src/nodes/map_server_node.cpp
   src/nodes/map_saver_node.cpp

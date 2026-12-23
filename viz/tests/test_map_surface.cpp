@@ -56,6 +56,15 @@ SRF_TEST(map_surface_screen_shows_and_changes_the_holes_to_fill) {
   drive.type("0.39").press("enter");
   CHECK(shows_soon(drive, "구멍 채우기   0.39 m 까지"));
   CHECK(fill.value() == "0.39");
+
+  // 스플랫 노드의 칸은 따로다
+  CHECK(!drive.shows("스플랫 구멍"));
+  srf_engine::Node splats(context, "gaussian_splatting", {{"node_diagnostics_period", 0.0}});
+  auto splat_fill = splats.declare_parameter<std::string>("fill_holes", std::string("full"));
+  CHECK(shows_soon(drive, "스플랫 구멍 채우기  전부"));
+  drive.press("g").press("up").press("up").press("enter");
+  CHECK(shows_soon(drive, "스플랫 구멍 채우기  없음"));
+  CHECK(splat_fill.value() == "none" && fill.value() == "0.39");
 }
 
 SRF_TEST(map_surface_screen_sends_what_was_picked_when_the_node_comes_back) {

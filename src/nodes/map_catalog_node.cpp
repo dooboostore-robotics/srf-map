@@ -5,6 +5,7 @@
 #include "srf_map/nodes/map_marker_node.hpp"
 
 #include "srf_map/map_srv.hpp"
+#include "srf_map/splats_ply.hpp"
 #include "srf_engine/msgs/rcl_interfaces.hpp"
 
 #include <algorithm>
@@ -392,6 +393,7 @@ void MapCatalogNode::refresh() {
   std::vector<std::string> found;
   std::map<std::string, MapIds> ids;
   std::map<std::string, srf_engine::PlyFaces> meshes;
+  std::map<std::string, std::size_t> splats;
   std::error_code error;
   const auto base = directory();
   if (std::filesystem::exists(base, error)) {
@@ -412,6 +414,7 @@ void MapCatalogNode::refresh() {
         }
         ids[entry.path().filename().string()] = map_ids;
         if (auto faces = srf_engine::read_ply_faces((entry.path() / "surface.ply").string()); faces.count > 0) meshes[entry.path().filename().string()] = std::move(faces);
+        if (const auto header = read_splats_header((entry.path() / SPLATS_FILE_NAME).string())) splats[entry.path().filename().string()] = header->count;
       }
     }
   }
@@ -419,10 +422,11 @@ void MapCatalogNode::refresh() {
   bool changed = false;
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (found != names_ || ids != ids_ || meshes != meshes_) {  // 면은 저장한 뒤에 더해진다 (cartographer 가 뒤에서 만든다)
+    if (found != names_ || ids != ids_ || meshes != meshes_ || splats != splats_) {  // 면은 저장한 뒤에 더해진다 (cartographer 가 뒤에서 만든다)
       names_ = found;
       ids_ = ids;
       meshes_ = meshes;
+      splats_ = splats;
       changed = true;
     }
   }
@@ -432,7 +436,7 @@ void MapCatalogNode::refresh() {
 }
 
 void MapCatalogNode::publish_list() {
-  srf_engine::Json list = srf_engine::Json::array();  // [{name, origin, id, mesh, filled, fill_holes}, ...] 이름순 (names_ 가 정렬돼 있다)
+  srf_engine::Json list = srf_engine::Json::array();  // [{name, origin, id, mesh, filled, fill_holes, splats}, ...] 이름순 (names_ 가 정렬돼 있다)
   {
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& name : names_) {
@@ -444,6 +448,8 @@ void MapCatalogNode::publish_list() {
       const auto mesh = meshes_.find(name);
       one["mesh"] = mesh != meshes_.end();
       if (mesh != meshes_.end()) one["filled"] = mesh->second.filled, one["fill_holes"] = mesh->second.fill;
+      const auto splats = splats_.find(name);
+      one["splats"] = static_cast<std::int64_t>(splats == splats_.end() ? 0 : splats->second);
       list.push(std::move(one));
     }
   }
@@ -592,7 +598,7 @@ srf_map::SaveMapResponse MapCatalogNode::on_save(const srf_map::SaveMapRequest& 
     if (const auto pose = current_pose()) set_state_pose(*pose, "saved");
     renew_map_id(directory() / name);  // 저장 = 지도가 새로 쓰였다 → 새 id (origin 은 그대로, 새 지도면 origin = id)
     publish_map_name();
-    publish_status("saved " + name);
+    publish_status("saved " + name + (response.message.empty() ? "" : " — " + response.message));
     refresh();
   } catch (const std::exception& error) {
     publish_status("save failed: " + std::string(error.what()));
@@ -647,7 +653,7 @@ srf_engine::msgs::String MapCatalogNode::on_get_image(const srf_engine::msgs::St
 namespace {
 // 지도 폴더에서 주고받는 파일 (이 이름만 — 다른 경로로 새지 않게)
 bool map_file_allowed(const std::string& file) {
-  for (const char* allowed : {"map.yaml", "map.pgm", "map.id", "markers.yaml", "surface.ply", "slam_state.bin", srf_engine::KEYFRAME_CLOUDS_FILE_NAME}) {
+  for (const char* allowed : {"map.yaml", "map.pgm", "map.id", "markers.yaml", "surface.ply", SPLATS_FILE_NAME, "slam_state.bin", srf_engine::KEYFRAME_CLOUDS_FILE_NAME}) {
     if (file == allowed) return true;
   }
   return false;
@@ -703,6 +709,8 @@ srf_engine::msgs::String MapCatalogNode::on_put_file(const srf_engine::msgs::Str
     }
     if (params["last"].as_bool(false)) {
       std::filesystem::rename(tmp, dir / file);
+      std::error_code no_splats;  // 다른 지도가 들어온다 (map.yaml 이 먼저 온다): 앞 지도의 스플랫이 섞이지 않게 치운다
+      if (file == "map.yaml") std::filesystem::rename(dir / SPLATS_FILE_NAME, dir / (std::string(SPLATS_FILE_NAME) + ".bak"), no_splats);
       refresh();
     }
   } catch (const std::exception& error) {
@@ -763,7 +771,7 @@ srf_engine::msgs::String MapCatalogNode::on_put_image(const srf_engine::msgs::St
       // 3D 재료 (수십 ~ 수백 MB): 편집은 2D 칸만 고쳐 좌표계가 그대로라 새 지도의 것이기도 하다. 자리를 두 번 쓰지 않게 하드 링크로 —
       //   쓰는 쪽이 늘 새 파일로 바꿔 끼우니 한쪽을 다시 저장해도 다른 쪽은 그대로다. 링크가 안 되는 디스크면 두고 간다 (점 · 면은 surface.ply 에 있다)
       std::error_code no_link;
-      std::filesystem::create_hard_link(directory() / from / srf_engine::KEYFRAME_CLOUDS_FILE_NAME, dir / srf_engine::KEYFRAME_CLOUDS_FILE_NAME, no_link);
+      for (const char* file : {srf_engine::KEYFRAME_CLOUDS_FILE_NAME, SPLATS_FILE_NAME}) std::filesystem::create_hard_link(directory() / from / file, dir / file, no_link);
     }
     const auto write = [&dir](const char* file, const std::string& content) {
       const auto tmp = dir / (std::string(file) + ".tmp");

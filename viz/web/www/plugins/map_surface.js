@@ -1,47 +1,51 @@
-// 3D 지도: 점 (sensor_msgs/PointCloud2 — 전체 지도의 표면 점 + 색, map 좌표) 과 면 (nvblox_msgs/Mesh) 을 3D 탭에 점 · 상자 · voxel · 면으로 그린다.
-//   지금 쌓은 것: map_surface · point_cloud_reconstruction/mesh (화면에서 다른 토픽을 고를 수 있다) — 불러온 지도: map_surface_loaded · map_mesh_loaded (map_server)
+// 3D 지도: 점 (sensor_msgs/PointCloud2 — 전체 지도의 표면 점 + 색, map 좌표) · 면 (nvblox_msgs/Mesh) · 불러온 가우시안 스플랫 (PointCloud2) 을 3D 탭에 점 · 상자 · voxel · 면 · 스플랫으로 그린다.
+//   지금 쌓은 것: map_surface · point_cloud_reconstruction/mesh (화면에서 다른 토픽을 고를 수 있다) — 불러온 지도: map_surface_loaded · map_mesh_loaded · map_splats_loaded (map_server)
 import { BlockMesh, drawMesh } from '../mesh3d.js';
 import { decodeCloud } from '../points3d.js';
+import { SplatCloud, drawSplats } from '../splats3d.js';
 import { topicPicker } from './topic_picker.js';
 import { FillChoice, diameterOf, fillControl } from './fill_choice.js';
 import { element, pointStyle } from './util.js';
 
 const NO_MESH = '이 지도에는 면이 없다 — cartographer 의 map_surface_topic (또는 map_mesh_memory_mb) 을 켜고 다시 저장하면 생긴다';
 const NO_WEBGL = '이 브라우저는 WebGL 을 못 써서 면을 점으로 그린다 — 브라우저의 그래픽 가속을 켠다';
+const NO_SPLATS = '이 지도에는 스플랫이 없다 — 스플랫 노드와 map_saver 의 splats_save_service 를 켜고 저장하면 생긴다 (splats.ply)';
+const NO_WEBGL2 = '이 브라우저는 WebGL 2 를 못 써서 스플랫을 점으로 그린다';
+const SPLATS_FILL_HELP = '스플랫 노드의 fill_holes 를 바꾼다: 저장하는 스플랫 (splats.ply) 의 구멍을 채운다. 3D 면 · 2D 지도의 설정과 따로다';
 const FILL_HELP = '지금 쌓는 면: 재구성 노드의 fill_holes 를 바꾼다. 저장과 2D 지도는 그대로다 (저장할 때의 채우기는 SLAM / Map 패널)';
 const LOADED_FILL_HELP = '저장된 면에 남은 구멍을 이 지름까지 이 화면에서만 메워 보인다. 파일과 로봇은 그대로다. 둘레의 모서리가 1000 개를 넘는 구멍은 남는다. 전부 채우려면 저장할 때 고른다 (SLAM / Map 패널)';
 let host = null;
-let look = null;    // 그리는 모양: Points · Boxes · Voxels · Mesh, 상자 한 변 · 최소 점 수
+let look = null;    // 그리는 모양: Points · Boxes · Voxels · Mesh · Splats, 상자 한 변 · 최소 점 수
 let points = null;  // 고른 점 토픽
 let faces = [];     // 고른 면 토픽: [지금 쌓는 면, 불러온 면]
+let splatTopic = null;     // 불러온 스플랫의 토픽
+const clouds = new Map();  // 로봇 꼬리표 → 불러온 스플랫
+const splatCounts = new Map();  // 로봇 꼬리표 → 그 로봇의 지도에 있는 스플랫 수
 let since = 0;      // Mesh 를 고른 때 (0 = 아니다)
 const meshes = new Map();  // 로봇 꼬리표 → [지금 쌓는 면, 불러온 면]
-const asked = new Map();   // '무엇 로봇' → 전체 면을 다시 달라고 한 때
+const asked = new Map();   // 로봇 꼬리표 → 지금 쌓는 면 전체를 다시 달라고 한 때
 let flat = false;   // 면이 있는데 WebGL 이 없어 못 그렸다
-let fill = new FillChoice();  // 구멍 채우기 칸 (기준 ★ 의 재구성 노드)
-const fills = new Map();      // 로봇 이름 → 그 로봇의 칸 (앱이 [시작] 에서 새 id 로 다시 떠도 고른 값이 남는다)
-let restartFill = () => {};  // 로봇 · 면 토픽이 바뀌면 다른 노드다: 다시 읽는다
+let restartFill = () => {};  // 면 토픽이 바뀌면 다른 노드다: 다시 읽는다
 
 function takeMesh(part, message, origin = '') {
   const here = new Set(host.robots().map((robot) => robot.origin));
   for (const [old, pair] of meshes) if (old && old !== origin && !here.has(old)) { for (const mesh of pair) mesh.clear(); meshes.delete(old); }  // 떠난 로봇
   if (!meshes.has(origin)) meshes.set(origin, [new BlockMesh(), new BlockMesh()]);
   const mesh = meshes.get(origin)[part];
-  if (!mesh.apply(message)) resend(part, origin);
+  if (!mesh.apply(message) && part === 0) resend(origin);
   mesh.frame = message.header.frame;
 }
-// 바뀐 블록만, 여러 장으로 나뉘어 오므로 처음 · 빠졌을 때는 전체를 달라고 한다 (그 노드가 없는 로봇이면 답이 없을 뿐이다)
-function resend(part, origin) {
-  const key = part + ' ' + origin;
-  if (performance.now() - (asked.get(key) ?? -Infinity) < 5000) return;
-  asked.set(key, performance.now());
-  host.rpc('map/resend_mesh', { topic: faces[part].topic }, 10000, origin || undefined).catch(() => {});
+// 지금 쌓는 면은 바뀐 블록만 오므로 처음 · 빠졌을 때는 전체를 달라고 한다 (그 노드가 없는 로봇이면 답이 없을 뿐이다)
+function resend(origin) {
+  if (performance.now() - (asked.get(origin) ?? -Infinity) < 5000) return;
+  asked.set(origin, performance.now());
+  host.rpc('map/resend_mesh', { topic: faces[0].topic }, 10000, origin || undefined).catch(() => {});
 }
 function forget(part) {
   for (const pair of meshes.values()) pair[part].clear();
-  for (const key of asked.keys()) if (key.startsWith(part + ' ')) asked.delete(key);
+  if (part === 0) asked.clear();
 }
-// 면은 Mesh 를 고른 동안만 받는다: 받는 쪽이 있으면 재구성 노드는 면을 만들고 (CPU), map_server 는 지도의 면 전체 (수십 MB) 를 보낸다.
+// 면은 Mesh 를 고른 동안만 받는다: 받는 쪽이 있으면 재구성 노드는 면을 만들고 (CPU), 불러온 면은 지도 전체가 메시지 하나 (수십 MB) 로 온다.
 //   면이 있는지는 받지 않고 안다: 내는 토픽의 목록 · map_list 의 "mesh" 칸. 모르면 고를 수 있고, 골라서 4 초 안에 안 오면 까닭을 적고 점으로 보인다
 function savedMap() {  // 지금 불러온 지도의 map_list 줄 (null = 불러온 것이 없다, undefined = 모른다) — C++ 의 saved_mesh 와 같다
   const name = host.latest('map_name')?.data, list = host.latest('map_list');
@@ -50,39 +54,58 @@ function savedMap() {  // 지금 불러온 지도의 map_list 줄 (null = 불러
   if (!list._maps) { try { list._maps = new Map(JSON.parse(list.data).map((map) => [map.name, map])); } catch { list._maps = new Map(); } }
   return list._maps.get(name);
 }
+const savedSplats = () => { const map = savedMap(); return map === null ? 0 : map?.splats; };  // 스플랫 수 (0 = 없다, undefined = 모른다)
 const savedMesh = () => { const map = savedMap(); return map === null ? false : map?.mesh; };
 const hasLoadedFaces = () => savedMesh() === true || [...meshes.values()].some((pair) => pair[1].triangles);
-function sync() {
+function sync(origin) {
   const want = look.style === 'Mesh';
   if (want !== since > 0) {
     since = want ? performance.now() : 0;
-    for (const part of [0, 1]) { faces[part].listen(want); forget(part); }
+    for (const part of [0, 1]) { forget(part); faces[part].listen(want); }  // 들고 있던 불러온 면은 listen 안에서 바로 다시 온다
   }
-  const none = want ? performance.now() - since > 4000 && savedMesh() !== true && ![...meshes.values()].flat().some((mesh) => mesh.triangles) : faces[0].available === false && (faces[1].available === false || savedMesh() === false);
+  const none = want ? performance.now() - since > 4000 && savedMesh() !== true && !host.receivingText(faces[1].topic) && ![...meshes.values()].flat().some((mesh) => mesh.triangles) : faces[0].available === false && (faces[1].available === false || savedMesh() === false);
   look.disable('Mesh', flat ? NO_WEBGL : none ? NO_MESH : '');
+  // 스플랫도 고른 동안만 받는다 (50 만 개 = 52 MB)
+  const splats = look.style === 'Splats';
+  const cloud = clouds.get(origin);
+  splatCounts.set(origin, cloud && !cloud.empty ? undefined : savedSplats() ?? (cloud ? 0 : undefined));  // 빈 것은 곧 새 것이 온다는 뜻일 때도 있다 (바뀐 지도를 읽는 동안): map_list 가 먼저
+  if (splats !== splatTopic.on) {
+    splatTopic.on = splats;
+    forgetSplats();
+    splatTopic.listen(splats);
+    look.tell('');
+  }
+  look.disable('Splats', [...clouds.values()].some((cloud) => cloud.failed) ? NO_WEBGL2 : [...splatCounts.values()].every((count) => count === 0) ? NO_SPLATS : '');
+}
+function forgetSplats() {
+  for (const cloud of clouds.values()) cloud.clear();
+  clouds.clear();
+}
+function takeSplats(message, origin = '') {
+  const here = new Set(host.robots().map((robot) => robot.origin));
+  for (const [old, cloud] of clouds) if (old && old !== origin && !here.has(old)) { cloud.clear(); clouds.delete(old); }  // 떠난 로봇
+  if (!clouds.has(origin)) clouds.set(origin, new SplatCloud());
+  clouds.get(origin).apply(message);
+}
+const receiving = (what, topic, origin) => { const text = host.receivingText(topic, origin); return text && `${what} 받는 중 (${text})`; };
+// 불러온 스플랫을 그렸나. 다 오기 전에는 점으로 보이고 몇 % 인지 적는다
+function drawLoadedSplats(ctx, info, origin) {
+  const cloud = clouds.get(origin), total = splatCounts.get(origin);
+  let ready = false;
+  try { ready = Boolean(cloud?.ready()); } catch (error) { cloud.clear(); cloud.wrong = error.message; }
+  if (origin === (host.reference() ?? '') || clouds.size < 2) look.tell(cloud?.wrong ? '스플랫을 못 읽었다: ' + cloud.wrong : cloud?.failed ? '' : receiving('스플랫', splatTopic.topic, origin) || (total === 0 || ready || cloud?.empty ? '' : '스플랫 받는 중 …'));
+  const frame = ready && host.frameTransform(cloud.frame);
+  if (frame) drawSplats(ctx, cloud, info, { frame });
+  return Boolean(frame);
 }
 
-// 구멍 채우기 고르기 (Style 옆) 둘: 지금 쌓는 면 = 재구성 노드의 fill_holes (대상 모두에게, 노드가 있을 때만), 불러온 면 = 남은 구멍을 이 화면에서 메운다 (주소의 fill.로봇)
-const nameOf = (origin) => String(origin ?? '').split('#')[0];
-const loadedFill = (origin) => diameterOf(host.urlState.get('fill.' + nameOf(origin)) ?? '').value;  // 없으면 저장된 그대로
-function fillChooser(parent) {
-  let turn = 0;  // 늦게 온 답이 새 값을 덮지 않게
-  let error = '';
-  const control = fillControl(parent, '구멍 채우기', FILL_HELP, pick);
-  const loadedControl = fillControl(parent, '불러온 지도 구멍 채우기', LOADED_FILL_HELP, (value) => { host.urlState.set('fill.' + nameOf(host.reference()), value === 'none' ? null : value); show(); });
-  const loaded = new FillChoice();
-  loaded.full = false;
-  control.line.hidden = loadedControl.line.hidden = true;
-  const node = () => faces[0].topic.slice(0, Math.max(0, faces[0].topic.lastIndexOf('/')));
-  const show = () => {
-    control.line.hidden = !fill.value;
-    control.render(fill, error);
-    for (const [origin, pair] of meshes) pair[1].fill(Number(loadedFill(origin) ?? 0));
-    const mesh = (meshes.get(host.reference() ?? '') ?? meshes.get(''))?.[1];
-    loaded.value = loadedFill(host.reference()) ?? 'none';
-    loadedControl.line.hidden = !hasLoadedFaces();
-    loadedControl.render(loaded, loaded.value === 'none' || !mesh?.triangles ? '' : mesh.holes === null ? '메우는 중' : `${mesh.holes} 곳 메움`);
-  };
+// 구멍 채우기 고르기 (Style 옆): 노드마다 그 fill_holes (대상 모두에게, 노드가 있을 때만) — 재구성 노드 (지금 쌓는 면) · 스플랫 노드
+//   node() = 노드 이름, late() = 노드가 있는 것을 안다 (답이 늦은 것뿐이다). → 다른 노드로 바뀌었을 때 부를 것
+function nodeFill(parent, label, help, node, late = () => false) {
+  const fills = new Map();  // 로봇 이름 → 그 로봇의 칸 (앱이 [시작] 에서 새 id 로 다시 떠도 고른 값이 남는다)
+  let fill = new FillChoice(), turn = 0, error = '';  // turn: 늦게 온 답이 새 값을 덮지 않게
+  const control = fillControl(parent, label, help, pick);
+  const show = () => { control.line.hidden = !fill.value; control.render(fill, error); };
   const failures = (replies) => replies.map(({ origin, value, error: failed }) => {
     const result = value?.results?.[0];
     return result?.successful ? '' : `${host.robotLabel(origin) || 'robot'}: ${failed?.message || result?.reason || '답이 없다'}`;
@@ -92,7 +115,7 @@ function fillChooser(parent) {
     const mine = ++turn, name = node(), origin = host.reference();
     const reply = name ? await host.getParameters(name, ['fill_holes', 'fill_holes_initial']).then((answer) => answer.values, () => null) : null;
     const text = (value) => (typeof value === 'string' ? value : '');
-    if (mine !== turn || (!text(reply?.fill_holes) && faces[0].available === true)) return;  // 노드가 있는데 답이 늦은 것이면 그대로 둔다
+    if (mine !== turn || (!text(reply?.fill_holes) && late())) return;  // 노드가 있는데 답이 늦은 것이면 그대로 둔다
     const send = fill.read(text(reply?.fill_holes), text(reply?.fill_holes_initial));
     show();
     if (!send) return;
@@ -114,26 +137,45 @@ function fillChooser(parent) {
     show();
     read();
   }
-  restartFill = () => {
+  const restart = () => {
     const name = nameOf(host.reference());
     if (!fills.has(name)) fills.set(name, new FillChoice());
     fill = fills.get(name);
     fill.value = error = '';
     control.reset();
-    loadedControl.reset();
     show();
     read();
   };
-  window.addEventListener('robot-focus', restartFill);
-  setInterval(show, 500);
+  window.addEventListener('robot-focus', restart);
   setInterval(() => { if (parent.offsetParent !== null) read(); }, 5000);  // 다른 화면이 바꾼 것 · 늦게 붙은 노드
-  restartFill();
+  restart();
+  return () => { fills.clear(); restart(); };
+}
+
+// 불러온 면에 남은 구멍을 이 화면에서 메운다 (주소의 fill.로봇)
+const nameOf = (origin) => String(origin ?? '').split('#')[0];
+const loadedFill = (origin) => diameterOf(host.urlState.get('fill.' + nameOf(origin)) ?? '').value;  // 없으면 저장된 그대로
+function loadedFillChooser(parent) {
+  const control = fillControl(parent, '불러온 지도 구멍 채우기', LOADED_FILL_HELP, (value) => { host.urlState.set('fill.' + nameOf(host.reference()), value === 'none' ? null : value); show(); });
+  const loaded = new FillChoice();
+  loaded.full = false;
+  const show = () => {
+    for (const [origin, pair] of meshes) pair[1].fill(Number(loadedFill(origin) ?? 0));
+    const mesh = (meshes.get(host.reference() ?? '') ?? meshes.get(''))?.[1];
+    loaded.value = loadedFill(host.reference()) ?? 'none';
+    control.line.hidden = !hasLoadedFaces();
+    control.render(loaded, loaded.value === 'none' || !mesh?.triangles ? '' : mesh.holes === null ? '메우는 중' : `${mesh.holes} 곳 메움`);
+  };
+  window.addEventListener('robot-focus', () => { control.reset(); show(); });
+  setInterval(show, 500);
+  show();
 }
 
 function draw3d(ctx, info, part) {
   const origin = info.robot ?? '';
-  sync();
-  if (since && !asked.has(part + ' ' + origin)) resend(part, origin);
+  sync(origin);
+  if (since && !part && !asked.has(origin)) resend(origin);
+  if (since && part && origin === (host.reference() ?? '')) look.tell(receiving('불러온 면', faces[1].topic, origin));
   const mesh = look.style === 'Mesh' && meshes.get(origin)?.[part];
   if (mesh && mesh.triangles) {
     const at = host.frameTransform(mesh.frame);
@@ -141,6 +183,7 @@ function draw3d(ctx, info, part) {
     flat = !drawMesh(ctx, mesh, info, { frame: at });
     if (!flat) return;
   }
+  if (part && look.style === 'Splats' && drawLoadedSplats(ctx, info, origin)) return;
   // 불러온 지도: map_server 가 내는 map_surface_loaded 가 있으면 그것 전부. 없거나 비었으면 map_surface 안의 표시된 점
   const loaded = part && host.latest('map_surface_loaded');
   const whole = loaded && loaded.width * loaded.height > 0;
@@ -183,7 +226,7 @@ export function init(viewerHost, options = {}) {
   host = viewerHost;
   const controls = element('span', '', '3D 지도 ');
   controls.style.cssText = 'display:inline-flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px';
-  look = pointStyle(controls, 'surface', ['Points', 'Boxes', 'Voxels', 'Mesh']);
+  look = pointStyle(controls, 'surface', ['Points', 'Boxes', 'Voxels', 'Mesh', 'Splats']);
   const holes = element('span');
   controls.append(holes);
   const topics = element('details'), box = element('div', 'view-map-note');
@@ -191,11 +234,15 @@ export function init(viewerHost, options = {}) {
   box.style.cssText = 'width:min(360px, 80vw);padding:6px 0';
   controls.append(topics);
   points = topicPicker(box, host, { label: '점', type: 'sensor_msgs/PointCloud2', kind: 21, topic: options.points || 'map_surface', key: 'map.points', qos: 'latched', onMessage() {} });
-  const mesh = (part, label, topic, key) => topicPicker(box, host, { label, type: 'nvblox_msgs/Mesh', kind: 24, topic, key, qos: 'keep_all', allOrigins: true, listening: false, watch: true,
-    onMessage: (message, origin) => takeMesh(part, message, origin), onChange: () => { forget(part); if (part === 0) { fills.clear(); restartFill(); } } });
-  faces = [mesh(0, '면', options.mesh || 'point_cloud_reconstruction/mesh', 'map.mesh'), mesh(1, '불러온 면', 'map_mesh_loaded', 'map.mesh_loaded')];
+  const mesh = (part, label, topic, key, qos) => topicPicker(box, host, { label, type: 'nvblox_msgs/Mesh', kind: 24, topic, key, qos, allOrigins: true, listening: false, watch: true,
+    onMessage: (message, origin) => takeMesh(part, message, origin), onChange: () => { forget(part); if (part === 0) restartFill(); } });
+  faces = [mesh(0, '면', options.mesh || 'point_cloud_reconstruction/mesh', 'map.mesh', 'keep_all'), mesh(1, '불러온 면', 'map_mesh_loaded', 'map.mesh_loaded', 'latched')];
+  splatTopic = topicPicker(box, host, { label: '불러온 스플랫', type: 'sensor_msgs/PointCloud2', kind: 21, topic: 'map_splats_loaded', key: 'map.splats', qos: 'latched', allOrigins: true, listening: false, onMessage: takeSplats, onChange: forgetSplats });
+  splatTopic.on = false;
   host.addSceneControl(controls, '3d');
-  fillChooser(holes);
+  restartFill = nodeFill(holes, '구멍 채우기', FILL_HELP, () => faces[0].topic.slice(0, Math.max(0, faces[0].topic.lastIndexOf('/'))), () => faces[0].available === true);
+  loadedFillChooser(holes);
+  nodeFill(holes, '스플랫 구멍 채우기', SPLATS_FILL_HELP, () => options.splats || 'gaussian_splatting');
   // 둘을 따로 켜고 끈다 (불러온 지도 위에서 지금 보는 것이 겹쳐 안 보일 때) — 화면 위 단추줄 (tool) 에도 둔다
   host.addOverlay({ key: 'map_surface', topics: ['map_surface'], label: 'Map surface — live (지금 쌓은 것)', tool: 'Live 3D', color: '#d78c3c', order: 20, mapLayer: true, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 0) });
   host.addOverlay({ key: 'map_surface_loaded', topics: ['map_surface_loaded'], label: 'Map surface — loaded (불러온 지도)', tool: 'Loaded 3D', color: '#8c8c8c', order: 19, mapLayer: true, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 1) });

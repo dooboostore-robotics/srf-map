@@ -1,5 +1,6 @@
 #pragma once
-// 3D 지도 탭 (Menu): 재구성 노드의 구멍 채우기 (fill_holes) 를 보고 바꾼다. 면은 web · Qt 가 그린다.
+// 3D 지도 탭 (Menu): 재구성 노드 · 스플랫 노드의 구멍 채우기 (fill_holes) 를 보고 바꾼다. 면 · 스플랫은 web · Qt 가 그린다.
+#include <array>
 #include <chrono>
 #include <map>
 #include <string>
@@ -22,17 +23,19 @@ class MapSurfacePage final : public srf_viz::tui::Menu {
   void tick() override;  // 5 초마다 다시 읽는다 (다른 화면이 바꾼 것 · 늦게 붙은 노드)
 
  private:
-  void read();
-  void pick(const std::string& value);
-  void set(const std::string& value, bool targets);
+  struct Fill {
+    std::string label, node;
+    std::map<std::string, srf_viz::core::FillChoice> by_robot;  // 로봇 이름 → 그 로봇의 칸
+    srf_viz::core::FillChoice* now = &by_robot[""];             // 기준 ★ 의 것
+    int turn = 0;  // 늦게 온 답이 새 값을 덮지 않게
+    std::chrono::steady_clock::time_point next{};
+  };
+  void read(Fill& fill);
+  void set(Fill& fill, const std::string& value, bool targets);
 
   srf_viz::tui::App& app_;
-  std::string node_;
-  std::map<std::string, srf_viz::core::FillChoice> fills_;  // 로봇 이름 → 그 로봇의 칸
-  srf_viz::core::FillChoice* fill_;                         // 기준 ★ 의 것
-  std::string robot_;                                       // 그 앱 "이름#id"
-  int turn_ = 0;  // 늦게 온 답이 새 값을 덮지 않게
-  std::chrono::steady_clock::time_point next_{};
+  std::array<Fill, 2> fills_;  // 재구성 노드 (지금 쌓는 면) · 스플랫 노드
+  std::string robot_;          // 기준 ★ 의 앱 "이름#id"
   srf_viz::core::Lifetime lifetime_;
 };
 

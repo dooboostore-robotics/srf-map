@@ -67,6 +67,32 @@ SRF_TEST(map_surface_screen_shows_and_changes_the_holes_to_fill) {
   CHECK(splat_fill.value() == "none" && fill.value() == "0.39");
 }
 
+// 스플랫을 얼마나 만들었나: 노드의 진단의 글 그대로, 노드가 없어지면 감춘다
+SRF_TEST(map_surface_screen_shows_how_far_the_splats_are) {
+  srf_engine::Context context;
+  srf_viz::tui::App app(context, {.title = "t"});
+  app.install(std::make_unique<srf_map::viz::MapSurfaceTuiPlugin>());
+  srf_viz::tui::TuiDriver drive(app, 120, 30);
+  drive.press("3");
+  srf_engine::Node node(context, "other");
+  const auto tell = [&](const std::string& name, const std::string& message) {
+    srf_engine::msgs::DiagnosticArray array;
+    array.status.push_back({0, name, message, "", {{"steps", "3500"}, {"steps_total", "10000"}, {"remaining_s", "240"}}});
+    node.publish(srf_engine::DIAGNOSTICS_TOPIC_NAME, array);
+  };
+  tell("gaussian_splatting: 스플랫", "만드는 중 35 % · 약 4 분");
+  tell("camera: 스플랫", "다른 노드");  // 노드마다 배열을 따로 낸다
+  CHECK(shows_soon(drive, "만드는 중 35 % · 약 4 분"));
+  CHECK(!drive.shows("다른 노드"));
+  tell("gaussian_splatting: 스플랫", "사진을 기다린다");  // 만드는 중일 때만: 불러온 스플랫이 안 온 것처럼 읽히지 않게
+  for (int i = 0; i < 100 && drive.shows("만드는 중"); ++i) std::this_thread::sleep_for(10ms), drive.draw();
+  CHECK(!drive.shows("만드는 중") && !drive.shows("사진을 기다린다"));
+  tell("gaussian_splatting: 스플랫", "만드는 중 36 % · 약 4 분");
+  CHECK(shows_soon(drive, "만드는 중 36 %"));
+  for (int i = 0; i < 500 && drive.shows("만드는 중"); ++i) std::this_thread::sleep_for(10ms), drive.draw();
+  CHECK(!drive.shows("만드는 중"));
+}
+
 SRF_TEST(map_surface_screen_sends_what_was_picked_when_the_node_comes_back) {
   namespace rcl = srf_engine::msgs::rcl_interfaces;
   srf_engine::Context context;

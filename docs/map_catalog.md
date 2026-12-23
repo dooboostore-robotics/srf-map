@@ -93,7 +93,7 @@ Every map folder has an **origin** and an **id** (16 hex digits each). A new map
 
 ### Copying a map between robots
 
-Robots are not connected to each other; a gateway reads a file from one (`get_map_file {name, file, offset}` → `{ok, total, data}`, base64, 256 KiB per call) and writes it to the other (`put_map_file {name, file, offset, data, last}`; written to a `.tmp` file and renamed on `last`). Allowed files: `map.yaml`, `map.pgm`, `map.id`, `markers.yaml`, `surface.ply`, `slam_state.bin`, `keyframe_clouds.bin`. The reader decides which of them to ask for: the viewers' map copy leaves out `keyframe_clouds.bin` (tens to hundreds of MB), whose faces are already in `surface.ply`.
+Robots are not connected to each other; a gateway reads a file from one (`get_map_file`) and writes it to the other (`put_map_file`; written to a `.tmp` file, then renamed). One call carries the whole file as bytes; the network layer splits it. While a file is copied, the robot's memory grows by about twice the file size (measured with a 111 MB `surface.ply` between two processes on a PC, with and without a token: 2.0 times when it is read, 2.0–2.3 times when it is written). A file over `max_message_size` (256 MiB) cannot be copied and the call fails saying so. Allowed files: `map.yaml`, `map.pgm`, `map.id`, `markers.yaml`, `surface.ply`, `splats.ply`, `slam_state.bin`, `keyframe_clouds.bin`. The reader decides which of them to ask for: the viewers' map copy leaves out `keyframe_clouds.bin` (tens to hundreds of MB), whose faces are already in `surface.ply`.
 
 Saving an edited map under a new name (`put_map_image` with `from`) also carries `keyframe_clouds.bin`, as a hard link so it takes no extra space. On a disk without hard links it is left behind.
 
@@ -176,7 +176,7 @@ Saves write to a temporary file (`.tmp`) and rename it — if power is lost mid-
 | `<node_name>/unload_map` | `std_msgs/Empty` → `std_msgs/Empty` |
 | `<node_name>/set_slam_mode` | `std_msgs/String{mapping\|localization\|idle}` → `std_msgs/Bool` |
 | `<node_name>/get_map_image` · `<node_name>/put_map_image` | `std_msgs/String` (JSON) → `std_msgs/String` (JSON) |
-| `<node_name>/get_map_file` · `<node_name>/put_map_file` | `std_msgs/String` (JSON) → `std_msgs/String` (JSON): copy a map file in chunks (below) |
+| `<node_name>/get_map_file` · `<node_name>/put_map_file` | `srf_map::GetMapFileRequest{name, file}` → `GetMapFileResponse{result, message, data}` · `srf_map::PutMapFileRequest{name, file, data}` → `PutMapFileResponse{result, message}`: copy a map file (below) |
 
 ### Services (called)
 

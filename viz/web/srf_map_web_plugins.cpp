@@ -7,6 +7,7 @@
 
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
+#include "srf_engine/msgs/nvblox_msgs.hpp"
 #include "srf_engine/net/net_protocol.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/util/json.hpp"
@@ -24,11 +25,12 @@ void MapWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_topic({srf_engine::MAP_SURFACE_LOADED_TOPIC_NAME, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // 재구성 노드가 없으면 불러온 3D 지도는 여기로만 온다
   host.add_topic({"map_list", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED});  // 불러온 지도에 면 · 스플랫이 있는지
   host.add_topic({"map_name", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED});
-  host.rpc().add("map/resend_mesh", [&context = host.context()](const srf_engine::Json& params, const srf_viz::web::WebRpc::Notify&) {
-    const auto response = context.services().call<srf_engine::msgs::TriggerRequest, srf_engine::msgs::TriggerResponse>(resend_service(params["topic"].as_string()), {});
-    srf_engine::Json result = srf_engine::Json::object();
-    result["ok"] = response.success;
-    return result;
+  host.rpc().add_message("map/get_mesh", [&context = host.context()](const srf_engine::Json& params) {  // 이 브라우저만 받는다
+    const std::string topic = params["topic"].as_string();
+    const auto mesh = context.services().call<srf_engine::msgs::Empty, srf_engine::msgs::nvblox_msgs::Mesh>(mesh_service(topic), {});
+    srf_engine::net::RpcWriter writer;
+    srf_engine::net::find_topic_type(srf_engine::net::Kind::Mesh)->encode(writer, &mesh);
+    return srf_viz::web::WebRpc::Message{topic, srf_engine::net::Kind::Mesh, std::move(writer.data)};
   });
 }
 

@@ -23,27 +23,41 @@ const clouds = new Map();  // 로봇 꼬리표 → 불러온 스플랫
 const splatCounts = new Map();  // 로봇 꼬리표 → 그 로봇의 지도에 있는 스플랫 수
 let since = 0;      // Mesh 를 고른 때 (0 = 아니다)
 const meshes = new Map();  // 로봇 꼬리표 → [지금 쌓는 면, 불러온 면]
-const asked = new Map();   // 로봇 꼬리표 → 지금 쌓는 면 전체를 다시 달라고 한 때
+const asked = new Set();   // 지금 쌓는 면 전체를 달라고 한 로봇의 꼬리표
+let listened = 0;          // 지금 쌓는 면을 새로 듣기 시작할 때마다 는다: 앞의 것에 대한 늦은 답을 버리게
 let flat = false;   // 면이 있는데 WebGL 이 없어 못 그렸다
 let restartFill = () => {};  // 면 토픽이 바뀌면 다른 노드다: 다시 읽는다
 
 function takeMesh(part, message, origin = '') {
   const here = new Set(host.robots().map((robot) => robot.origin));
   for (const [old, pair] of meshes) if (old && old !== origin && !here.has(old)) { for (const mesh of pair) mesh.clear(); meshes.delete(old); }  // 떠난 로봇
-  if (!meshes.has(origin)) meshes.set(origin, [new BlockMesh(), new BlockMesh()]);
-  const mesh = meshes.get(origin)[part];
-  if (!mesh.apply(message) && part === 0) resend(origin);
+  const mesh = pairOf(origin)[part];
+  if (!mesh.apply(message) && part === 0) getMesh(origin);
   mesh.frame = message.header.frame;
 }
-// 지금 쌓는 면은 바뀐 블록만 오므로 처음 · 빠졌을 때는 전체를 달라고 한다 (그 노드가 없는 로봇이면 답이 없을 뿐이다)
-function resend(origin) {
-  if (performance.now() - (asked.get(origin) ?? -Infinity) < 5000) return;
-  asked.set(origin, performance.now());
-  host.rpc('map/resend_mesh', { topic: faces[0].topic }, 10000, origin || undefined).catch(() => {});
+function pairOf(origin) {
+  if (!meshes.has(origin)) meshes.set(origin, [new BlockMesh(), new BlockMesh()]);
+  return meshes.get(origin);
+}
+// 지금 쌓는 면은 바뀐 블록만 오므로 처음 · 빠졌을 때는 전체를 받아 온다 (그 노드가 없는 로봇이면 답이 없을 뿐이다: 5 초 뒤에 다시)
+async function getMesh(origin) {
+  const mine = listened, mesh = pairOf(origin)[0];
+  const old = () => mine !== listened || meshes.get(origin)?.[0] !== mesh || !since;
+  asked.add(origin);
+  try {
+    await faces[0].ready();  // 구독이 먼저다: 답을 만든 뒤에 바뀐 것을 놓치지 않게
+    if (old()) return;
+    const whole = await host.rpc('map/get_mesh', { topic: faces[0].topic }, 600000, origin || undefined);  // 오래 걸리는 것은 받는 중일 때뿐이다: 답이 없으면 게이트웨이가 5 초에 알린다
+    if (old()) return;
+    mesh.frame = whole.header.frame || mesh.frame;
+    if (!mesh.applyWhole(whole)) getMesh(origin);
+  } catch {
+    setTimeout(() => { if (!old()) getMesh(origin); }, 5000);
+  }
 }
 function forget(part) {
   for (const pair of meshes.values()) pair[part].clear();
-  if (part === 0) asked.clear();
+  if (part === 0) { asked.clear(); ++listened; }
 }
 // 면은 Mesh 를 고른 동안만 받는다: 받는 쪽이 있으면 재구성 노드는 면을 만들고 (CPU), 불러온 면은 지도 전체가 메시지 하나 (수십 MB) 로 온다.
 //   면이 있는지는 받지 않고 안다: 내는 토픽의 목록 · map_list 의 "mesh" 칸. 모르면 고를 수 있고, 골라서 4 초 안에 안 오면 까닭을 적고 점으로 보인다
@@ -171,10 +185,29 @@ function loadedFillChooser(parent) {
   show();
 }
 
+// 스플랫을 얼마나 만들었나: 스플랫 노드의 진단에 온 글 그대로 (1 초마다). 만드는 중일 때만 — 기다린다 · 다 만들었다 · 꺼짐, 3 초 넘게 소식이 없으면 감춘다
+function splatsProgress(parent, node) {
+  const text = element('span', 'value'), told = new Map();  // 로봇 꼬리표 → { message, at }
+  text.title = '지도를 저장하면 그때까지 만든 스플랫이 들어간다 (끝까지 기다리지 않아도 된다)';
+  parent.append(text);
+  const show = () => {
+    const one = told.get(host.reference() ?? '') ?? (host.reference() ? null : [...told.values()].at(-1));
+    text.hidden = !one?.message.startsWith('만드는 중') || performance.now() - one.at > 3000;
+    if (!text.hidden) text.textContent = '스플랫 ' + one.message;
+  };
+  host.onTopic('diagnostics', (message, origin = '') => {
+    const status = message.status.find((one) => one.name === node + ': 스플랫');
+    if (status) { told.set(origin, { message: status.message, at: performance.now() }); show(); }
+  }, { allOrigins: true });
+  window.addEventListener('robot-focus', show);
+  setInterval(show, 1000);
+  show();
+}
+
 function draw3d(ctx, info, part) {
   const origin = info.robot ?? '';
   sync(origin);
-  if (since && !part && !asked.has(origin)) resend(origin);
+  if (since && !part && !asked.has(origin)) { pairOf(origin)[0].waitWhole(); getMesh(origin); }
   if (since && part && origin === (host.reference() ?? '')) look.tell(receiving('불러온 면', faces[1].topic, origin));
   const mesh = look.style === 'Mesh' && meshes.get(origin)?.[part];
   if (mesh && mesh.triangles) {
@@ -243,6 +276,7 @@ export function init(viewerHost, options = {}) {
   restartFill = nodeFill(holes, '구멍 채우기', FILL_HELP, () => faces[0].topic.slice(0, Math.max(0, faces[0].topic.lastIndexOf('/'))), () => faces[0].available === true);
   loadedFillChooser(holes);
   nodeFill(holes, '스플랫 구멍 채우기', SPLATS_FILL_HELP, () => options.splats || 'gaussian_splatting');
+  splatsProgress(holes, options.splats || 'gaussian_splatting');
   // 둘을 따로 켜고 끈다 (불러온 지도 위에서 지금 보는 것이 겹쳐 안 보일 때) — 화면 위 단추줄 (tool) 에도 둔다
   host.addOverlay({ key: 'map_surface', topics: ['map_surface'], label: 'Map surface — live (지금 쌓은 것)', tool: 'Live 3D', color: '#d78c3c', order: 20, mapLayer: true, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 0) });
   host.addOverlay({ key: 'map_surface_loaded', topics: ['map_surface_loaded'], label: 'Map surface — loaded (불러온 지도)', tool: 'Loaded 3D', color: '#8c8c8c', order: 19, mapLayer: true, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 1) });

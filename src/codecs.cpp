@@ -5,12 +5,22 @@
 
 #include <cstdint>
 #include <mutex>
+#include <vector>
 
 #include "srf_engine/net/rpc.hpp"
 #include "srf_engine/net/rpc_codec.hpp"
 #include "srf_map/map_srv.hpp"
 
 namespace srf_map {
+
+namespace {
+bool take_rest(srf_engine::net::RpcReader& r, std::vector<std::uint8_t>& data) {
+  if (!r.ok()) return false;
+  data.assign(r.rest(), r.rest() + r.remaining());
+  r.skip(r.remaining());
+  return true;
+}
+}  // namespace
 
 void register_codecs() {
   static std::once_flag once;
@@ -77,6 +87,41 @@ void register_codecs() {
         [](srf_engine::net::RpcReader& r, srf_map::DeleteMapResponse& value) {
           value.result = r.u8() != 0;
           value.message = r.str();
+          return true;
+        });
+    srf_engine::net::register_rpc_codec<srf_map::GetMapFileRequest>(
+        "srf_msgs/srv/GetMapFile_Request",
+        [](srf_engine::net::RpcWriter& w, const srf_map::GetMapFileRequest& value) { w.str(value.name), w.str(value.file); },
+        [](srf_engine::net::RpcReader& r, srf_map::GetMapFileRequest& value) {
+          value.name = r.str(), value.file = r.str();
+          return true;
+        });
+    // 파일의 바이트는 맨 끝에 (남은 것 전부)
+    srf_engine::net::register_rpc_codec<srf_map::GetMapFileResponse>(
+        "srf_msgs/srv/GetMapFile_Response",
+        [](srf_engine::net::RpcWriter& w, const srf_map::GetMapFileResponse& value) {
+          w.data.reserve(5 + value.message.size() + value.data.size());
+          w.u8(value.result ? 1U : 0U), w.str(value.message), w.bytes(value.data);
+        },
+        [](srf_engine::net::RpcReader& r, srf_map::GetMapFileResponse& value) {
+          value.result = r.u8() != 0, value.message = r.str();
+          return take_rest(r, value.data);
+        });
+    srf_engine::net::register_rpc_codec<srf_map::PutMapFileRequest>(
+        "srf_msgs/srv/PutMapFile_Request",
+        [](srf_engine::net::RpcWriter& w, const srf_map::PutMapFileRequest& value) {
+          w.data.reserve(8 + value.name.size() + value.file.size() + value.data.size());
+          w.str(value.name), w.str(value.file), w.bytes(value.data);
+        },
+        [](srf_engine::net::RpcReader& r, srf_map::PutMapFileRequest& value) {
+          value.name = r.str(), value.file = r.str();
+          return take_rest(r, value.data);
+        });
+    srf_engine::net::register_rpc_codec<srf_map::PutMapFileResponse>(
+        "srf_msgs/srv/PutMapFile_Response",
+        [](srf_engine::net::RpcWriter& w, const srf_map::PutMapFileResponse& value) { w.u8(value.result ? 1U : 0U), w.str(value.message); },
+        [](srf_engine::net::RpcReader& r, srf_map::PutMapFileResponse& value) {
+          value.result = r.u8() != 0, value.message = r.str();
           return true;
         });
   });

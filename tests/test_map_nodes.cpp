@@ -327,8 +327,7 @@ SRF_TEST(map_server_publishes_the_faces_of_the_loaded_map) {
   std::vector<Mesh> got;
   std::size_t cloud_points = 0;
   const auto wait = [&] {
-    for (int i = 0; i < 40; ++i) time->advance(0.1), std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));  // 앱의 시계는 멈춰 있다 (녹화 재생이 끝난 앱): 그래도 온다
     std::lock_guard<std::mutex> lock(mutex);
     return got.size();
   };
@@ -364,17 +363,21 @@ SRF_TEST(map_server_publishes_the_faces_of_the_loaded_map) {
       if (x + 1 < kSide && y + 1 < kSide) triangles_big.push_back({at, at + 1, at + kSide}), triangles_big.push_back({at + 1, at + kSide + 1, at + kSide});
     }
   CHECK(13 * points.size() + 6 * triangles_big.size() > 32U * 1024 * 1024);
-  CHECK(srf_engine::write_ply((directory / "points" / "surface.ply").string(), srf_engine::make_cloud(points, std::vector<std::array<std::uint8_t, 3>>(points.size(), {7, 8, 9}), "map", 0.0), {triangles_big, 0}, points.size()));
+  CHECK(srf_engine::write_ply((directory / "big.ply").string(), srf_engine::make_cloud(points, std::vector<std::array<std::uint8_t, 3>>(points.size(), {7, 8, 9}), "map", 0.0), {triangles_big, 0}, points.size()));
+  fs::rename(directory / "big.ply", directory / "points" / "surface.ply");  // 쓰는 중인 파일을 읽지 않게 (cartographer 도 이름을 바꿔 넣는다)
   const auto count = [](const Mesh& mesh) {
     std::size_t sum = 0;
     for (const auto& block : mesh.blocks) sum += block.triangles.size() / 3;
     return sum;
   };
+  for (int i = 0; i < 25 && wait() < 4; ++i) {}
   CHECK_EQ(std::size_t{4}, wait());
   CHECK(got.back().clear && count(got.back()) == triangles_big.size());
   std::vector<std::size_t> late;
   srf_engine::Node second(context, "late_monitor");
   second.subscribe<Mesh>(srf_engine::MAP_MESH_LOADED_TOPIC_NAME, [&](const Mesh& m) { std::lock_guard<std::mutex> lock(mutex); late.push_back(count(m)); }, srf_engine::QOS_LATCHED);
+  const auto late_count = [&] { std::lock_guard<std::mutex> lock(mutex); return late.size(); };
+  for (int i = 0; i < 25 && late_count() < 1; ++i) wait();
   CHECK_EQ(std::size_t{4}, wait());
   CHECK(late == std::vector<std::size_t>{triangles_big.size()});
   server.unload();
@@ -468,8 +471,7 @@ SRF_TEST(map_server_publishes_the_splats_of_the_loaded_map) {
   std::mutex mutex;
   std::vector<PointCloud2> got;
   const auto wait = [&] {
-    for (int i = 0; i < 20; ++i) time->advance(0.1), std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::this_thread::sleep_for(std::chrono::milliseconds(350));  // 앱의 시계는 멈춰 있다 (녹화 재생이 끝난 앱): 그래도 온다
     std::lock_guard<std::mutex> lock(mutex);
     return std::exchange(got, {});
   };

@@ -48,7 +48,8 @@ MapServerNode::MapServerNode(srf_engine::Context& context, std::string name, std
     if (topic.empty()) return;
     using Message = decltype(read(std::string()));
     switch_topic(topic, {.parameter = parameter});
-    create_timer(0.1, [this, &saved, read, publisher = create_publisher<Message>(topic, srf_engine::QOS_LATCHED)]() mutable { send_when_wanted(saved, publisher, read); });
+    // 벽시계로: 녹화 재생이 끝나 시계가 멈춘 앱에서도 나중에 고른 화면이 받게
+    create_wall_timer(0.1, [this, &saved, read, publisher = create_publisher<Message>(topic, srf_engine::QOS_LATCHED)]() mutable { send_when_wanted(saved, publisher, read); });
   };
   send_file(mesh_file_, loaded_mesh_topic_.value(), "enable_map_mesh_loaded", [this](const std::string& ply) { return read_mesh(ply); });
   send_file(splats_file_, loaded_splats_topic_.value(), "enable_map_splats_loaded", [this](const std::string& ply) { return read_splats(ply); });

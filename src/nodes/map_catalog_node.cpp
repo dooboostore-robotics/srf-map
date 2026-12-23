@@ -132,10 +132,10 @@ MapCatalogNode::MapCatalogNode(srf_engine::Context& context, std::string name, s
       this->name() + "/get_map_image", [this](const srf_engine::msgs::String& request) { return on_get_image(request); });
   create_service<srf_engine::msgs::String, srf_engine::msgs::String>(
       this->name() + "/put_map_image", [this](const srf_engine::msgs::String& request) { return on_put_image(request); });
-  create_service<srf_engine::msgs::String, srf_engine::msgs::String>(
-      this->name() + "/get_map_file", [this](const srf_engine::msgs::String& request) { return on_get_file(request); });
-  create_service<srf_engine::msgs::String, srf_engine::msgs::String>(
-      this->name() + "/put_map_file", [this](const srf_engine::msgs::String& request) { return on_put_file(request); });
+  create_service<GetMapFileRequest, GetMapFileResponse>(
+      this->name() + "/get_map_file", [this](const GetMapFileRequest& request) { return on_get_file(request); });
+  create_service<PutMapFileRequest, PutMapFileResponse>(
+      this->name() + "/put_map_file", [this](const PutMapFileRequest& request) { return on_put_file(request); });
   create_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(
       this->name() + "/set_slam_mode", [this](const srf_engine::msgs::String& request) { return on_set_slam_mode(request); });
   list_timer_ = create_timer(list_period_.value(), [this] { refresh(); });
@@ -658,65 +658,46 @@ bool map_file_allowed(const std::string& file) {
   }
   return false;
 }
-constexpr std::int64_t kMapFileChunk = 256 * 1024;  // base64 로 1/3 늘어도 프레임 한도 (4 MiB) 아래
 }  // namespace
 
-// {name, file, offset} → {ok, total, data (base64, 최대 256 KiB)}. 없는 파일은 ok=false (선택 파일이면 받는 쪽이 건너뛴다)
-srf_engine::msgs::String MapCatalogNode::on_get_file(const srf_engine::msgs::String& request) {
-  const srf_engine::Json params = srf_engine::Json::parse(request.data).value_or(srf_engine::Json::object());
-  const std::string name = params["name"].as_string();
-  const std::string file = params["file"].as_string();
-  if (!safe_name(name) || !map_file_allowed(file) || !std::filesystem::exists(directory() / name / file)) {
-    return srf_engine::msgs::String{json_reply(false, "없다: " + name + "/" + file)};
-  }
-  std::ifstream in(directory() / name / file, std::ios::binary | std::ios::ate);
-  const auto total = static_cast<std::int64_t>(in.tellg());
-  if (total < 0) return srf_engine::msgs::String{json_reply(false, "못 읽는다: " + name + "/" + file)};
-  const auto offset = std::clamp<std::int64_t>(params["offset"].as_int(0), 0, total);
-  std::vector<std::uint8_t> bytes(static_cast<std::size_t>(std::min(kMapFileChunk, total - offset)));  // 그 조각만 읽는다: 면까지 든 surface.ply 는 수십 MB 라 조각마다 통째로 읽으면 느리다
-  in.seekg(offset);
-  in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-  if (!in) return srf_engine::msgs::String{json_reply(false, "못 읽는다: " + name + "/" + file)};
-  srf_engine::Json reply = srf_engine::Json::object();
-  reply["ok"] = true;
-  reply["total"] = total;
-  reply["data"] = srf_engine::base64::encode(bytes.data(), bytes.size());
-  return srf_engine::msgs::String{reply.dump()};
+// 파일 하나를 통째로. 없는 파일은 result=false (선택 파일이면 받는 쪽이 건너뛴다)
+GetMapFileResponse MapCatalogNode::on_get_file(const GetMapFileRequest& request) {
+  const std::string what = request.name + "/" + request.file;
+  const auto path = directory() / request.name / request.file;
+  if (!safe_name(request.name) || !map_file_allowed(request.file) || !std::filesystem::exists(path)) return {false, "없다: " + what, {}};
+  std::ifstream in(path, std::ios::binary | std::ios::ate);
+  const auto size = static_cast<std::streamoff>(in.tellg());
+  if (size < 0) return {false, "못 읽는다: " + what, {}};
+  GetMapFileResponse reply{true, "", std::vector<std::uint8_t>(static_cast<std::size_t>(size))};
+  in.seekg(0);
+  in.read(reinterpret_cast<char*>(reply.data.data()), size);
+  if (!in) return {false, "못 읽는다: " + what, {}};
+  return reply;
 }
 
-// {name, file, offset, data (base64), last} — offset 0 이 새로 시작, 이어서 붙이고, last 에서 확정 (.tmp → 이름). 같은 이름이 있으면 덮어쓴다
-srf_engine::msgs::String MapCatalogNode::on_put_file(const srf_engine::msgs::String& request) {
-  const srf_engine::Json params = srf_engine::Json::parse(request.data).value_or(srf_engine::Json::object());
-  const std::string name = params["name"].as_string();
-  const std::string file = params["file"].as_string();
-  if (!safe_name(name) || !map_file_allowed(file)) return srf_engine::msgs::String{json_reply(false, "이름이 맞지 않는다: " + name + "/" + file)};
-  const auto bytes = srf_engine::base64::decode(params["data"].as_string());
-  if (!bytes) return srf_engine::msgs::String{json_reply(false, "base64 가 아니다")};
+// .tmp 에 다 쓴 뒤 이름을 바꾼다: 쓰다가 끊겨도 반쪽 파일이 지도가 되지 않는다. 같은 이름이 있으면 덮어쓴다
+PutMapFileResponse MapCatalogNode::on_put_file(const PutMapFileRequest& request) {
+  if (!safe_name(request.name) || !map_file_allowed(request.file)) return {false, "이름이 맞지 않는다: " + request.name + "/" + request.file};
   try {
-    const std::filesystem::path dir = directory() / name;
+    const std::filesystem::path dir = directory() / request.name;
     std::filesystem::create_directories(dir);
-    const auto tmp = dir / (file + ".tmp");
-    const auto offset = static_cast<std::size_t>(params["offset"].as_int(0));
-    if (offset == 0) {
-      std::ofstream(tmp, std::ios::binary | std::ios::trunc);
-    } else if (!std::filesystem::exists(tmp) || std::filesystem::file_size(tmp) != offset) {
-      return srf_engine::msgs::String{json_reply(false, "조각 순서가 어긋났다")};
+    const auto tmp = dir / (request.file + ".tmp");
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(request.data.data()), static_cast<std::streamsize>(request.data.size()));
+    out.close();
+    if (!out) {
+      std::error_code ignored;
+      std::filesystem::remove(tmp, ignored);  // 디스크가 찼다
+      return {false, "쓰지 못했다: " + request.file};
     }
-    {
-      std::ofstream out(tmp, std::ios::binary | std::ios::app);
-      out.write(reinterpret_cast<const char*>(bytes->data()), static_cast<std::streamsize>(bytes->size()));
-      if (!out) return srf_engine::msgs::String{json_reply(false, "쓰지 못했다: " + file)};
-    }
-    if (params["last"].as_bool(false)) {
-      std::filesystem::rename(tmp, dir / file);
-      std::error_code no_splats;  // 다른 지도가 들어온다 (map.yaml 이 먼저 온다): 앞 지도의 스플랫이 섞이지 않게 치운다
-      if (file == "map.yaml") std::filesystem::rename(dir / SPLATS_FILE_NAME, dir / (std::string(SPLATS_FILE_NAME) + ".bak"), no_splats);
-      refresh();
-    }
+    std::filesystem::rename(tmp, dir / request.file);
+    std::error_code no_splats;  // 다른 지도가 들어온다 (map.yaml 이 먼저 온다): 앞 지도의 스플랫이 섞이지 않게 치운다
+    if (request.file == "map.yaml") std::filesystem::rename(dir / SPLATS_FILE_NAME, dir / (std::string(SPLATS_FILE_NAME) + ".bak"), no_splats);
+    refresh();
   } catch (const std::exception& error) {
-    return srf_engine::msgs::String{json_reply(false, error.what())};
+    return {false, error.what()};
   }
-  return srf_engine::msgs::String{json_reply(true, "ok")};
+  return {true, "ok"};
 }
 
 srf_engine::msgs::String MapCatalogNode::on_put_image(const srf_engine::msgs::String& request) {

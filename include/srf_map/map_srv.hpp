@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 // nav2_msgs/srv LoadMap / SaveMap의 축소판.
 namespace srf_map {
@@ -37,6 +39,24 @@ struct DeleteMapRequest {
   std::string map_url;
 };
 struct DeleteMapResponse {
+  bool result = false;
+  std::string message;
+};
+
+// 지도 폴더의 파일 하나 (map_catalog 의 get_map_file · put_map_file — 로봇끼리 지도를 복사할 때). 원본에 없는 서비스. data 는 파일 그대로 (수십 MB 일 수 있다: 통신이 나눠 보낸다)
+struct GetMapFileRequest {
+  std::string name, file;  // 지도 이름 · 그 안의 파일 (map.yaml · surface.ply …)
+};
+struct GetMapFileResponse {
+  bool result = false;  // false: 없다 (선택 파일이면 받는 쪽이 건너뛴다) · 못 읽는다
+  std::string message;
+  std::vector<std::uint8_t> data;
+};
+struct PutMapFileRequest {
+  std::string name, file;
+  std::vector<std::uint8_t> data;
+};
+struct PutMapFileResponse {
   bool result = false;
   std::string message;
 };

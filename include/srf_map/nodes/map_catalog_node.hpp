@@ -74,8 +74,8 @@ class MapCatalogNode final : public srf_engine::Node {
   srf_engine::msgs::String on_get_image(const srf_engine::msgs::String& request);
   srf_engine::msgs::String on_put_image(const srf_engine::msgs::String& request);
   // 지도 폴더의 파일 하나를 조각으로 주고받는다 (다른 로봇에서 지도를 가져올 때 — viz-web 의 map/copy 가 부른다)
-  srf_engine::msgs::String on_get_file(const srf_engine::msgs::String& request);
-  srf_engine::msgs::String on_put_file(const srf_engine::msgs::String& request);
+  GetMapFileResponse on_get_file(const GetMapFileRequest& request);
+  PutMapFileResponse on_put_file(const PutMapFileRequest& request);
   std::mutex image_mutex_;
   std::string image_name_, image_bytes_;  // put_map_image 가 조각을 모으는 중인 것
   srf_engine::msgs::Bool on_set_slam_mode(const srf_engine::msgs::String& request);

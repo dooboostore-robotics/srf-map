@@ -58,9 +58,9 @@ SRF_TEST(viz_marker_draw_color_footprint_label) {
   CHECK(set_field("", "size", "0.5") == "size=0.5");
 }
 
-SRF_TEST(viz_mesh_resend_service_is_next_to_the_topic) {
-  CHECK(resend_service("point_cloud_reconstruction/mesh") == "point_cloud_reconstruction/resend_mesh");
-  CHECK(resend_service("mesh") == "resend_mesh");
+SRF_TEST(viz_mesh_service_is_next_to_the_topic) {
+  CHECK(mesh_service("point_cloud_reconstruction/mesh") == "point_cloud_reconstruction/get_mesh");
+  CHECK(mesh_service("mesh") == "get_mesh");
   CHECK(srf_map::viz::saved_splats(R"([{"name":"a","splats":7},{"name":"b"}])", "a") == 7u);
   CHECK(!srf_map::viz::saved_splats(R"([{"name":"a","splats":7},{"name":"b"}])", "b"));
   CHECK(srf_map::viz::saved_splats("", "") == 0u);

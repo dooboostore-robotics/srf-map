@@ -8,6 +8,7 @@
 #include "core/map3d_topics.hpp"
 #include "srf_viz/core/fill_choice.hpp"
 #include "srf_viz/core/lifetime.hpp"
+#include "srf_viz/core/models/diagnostics/device_status.hpp"
 #include "srf_viz/tui/menus/menu.hpp"
 
 namespace srf_viz::tui {
@@ -34,6 +35,7 @@ class MapSurfacePage final : public srf_viz::tui::Menu {
   void set(Fill& fill, const std::string& value, bool targets);
 
   srf_viz::tui::App& app_;
+  srf_viz::core::DeviceStatus splats_;  // 스플랫 노드의 진단: 얼마나 만들었나
   std::array<Fill, 2> fills_;  // 재구성 노드 (지금 쌓는 면) · 스플랫 노드
   std::string robot_;          // 기준 ★ 의 앱 "이름#id"
   srf_viz::core::Lifetime lifetime_;

@@ -37,7 +37,7 @@ MapSaverNode::MapSaverNode(srf_engine::Context& context, std::string name, std::
       [this](const srf_map::SaveMapRequest& request) {
         return save(request);
       });
-  if (!splats_save_service_.value().empty()) create_timer(1.0, [this] { publish_diagnostics(); });
+  if (!splats_save_service_.value().empty()) create_wall_timer(1.0, [this] { publish_diagnostics(); });  // 녹화 재생이 끝나 시계가 멈춰도
   if (const std::string topic = declare_parameter<std::string>("map_surface_topic", std::string(srf_engine::MAP_SURFACE_TOPIC_NAME), srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true}).value(); !topic.empty()) {
     surface_subscription_ = subscribe<srf_engine::msgs::PointCloud2>(
         topic, [this](const srf_engine::msgs::PointCloud2& surface) {
@@ -125,7 +125,7 @@ std::string MapSaverNode::save_splats(const std::filesystem::path& directory, st
     if (splats_turn_ == turn) splats_why_ = why;
     const bool tell = !closing_;
     lock.unlock();
-    if (tell) publish_diagnostics();  // 녹화 재생이 끝나 시계가 멈추면 타이머가 안 돈다
+    if (tell) publish_diagnostics();
   });
   if (!context().services().has_service(service)) return "스플랫은 빠질 수 있다: " + service + " 가 이 앱에 없다 (다른 앱에 있으면 뒤에서 적는다 — 결과는 진단)";
   return "스플랫은 뒤에서 적는다 (결과는 진단)";

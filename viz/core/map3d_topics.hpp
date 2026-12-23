@@ -11,12 +11,12 @@ namespace srf_map::viz {
 struct Map3dTopics {
   std::string points = srf_engine::MAP_SURFACE_TOPIC_NAME;  // sensor_msgs/PointCloud2, 지금 쌓는 점
   std::string mesh = "point_cloud_reconstruction/mesh";     // nvblox_msgs/Mesh, 지금 쌓는 면 (재구성 노드)
-  std::string splats_node = "gaussian_splatting";           // 스플랫을 배우는 노드: 있으면 그 fill_holes 의 칸이 보인다
+  std::string splats_node = "gaussian_splatting";           // 스플랫을 만드는 노드: 있으면 그 fill_holes 의 칸 · 얼마나 만들었는지가 보인다
 };
 
-// 지금 쌓는 메시 전체를 다시 달라는 서비스 (std_srvs/Trigger): 메시를 내는 노드의 <노드>/resend_mesh
-inline std::string resend_service(const std::string& mesh_topic) {
-  return mesh_topic.substr(0, mesh_topic.rfind('/') + 1) + "resend_mesh";  // '/' 가 없으면 npos + 1 = 0
+// 지금 쌓는 메시 전체를 받는 서비스 (Empty → nvblox_msgs/Mesh): 메시를 내는 노드의 <노드>/get_mesh
+inline std::string mesh_service(const std::string& mesh_topic) {
+  return mesh_topic.substr(0, mesh_topic.rfind('/') + 1) + "get_mesh";  // '/' 가 없으면 npos + 1 = 0
 }
 
 // 지금 불러온 지도 (map_name) 의 스플랫 수 — map_list 의 "splats" 칸. 불러온 지도가 없으면 0, 모르면 nullopt
@@ -45,6 +45,11 @@ inline constexpr const char* kFillInitial = "fill_holes_initial";  // 그 노드
 inline constexpr const char* kFillHelp = "지금 쌓는 면: 재구성 노드의 fill_holes 를 바꾼다. 저장과 2D 지도는 그대로다 (저장할 때의 채우기는 SLAM / Map 패널)";
 inline constexpr const char* kLoadedFillHelp = "저장된 면에 남은 구멍을 이 지름까지 이 화면에서만 메워 보인다. 파일과 로봇은 그대로다. 둘레의 모서리가 1000 개를 넘는 구멍은 남는다. 전부 채우려면 저장할 때 고른다 (SLAM / Map 패널)";
 inline constexpr const char* kSplatsFillHelp = "스플랫 노드의 fill_holes 를 바꾼다: 저장하는 스플랫 (splats.ply) 의 구멍을 채운다. 3D 면 · 2D 지도의 설정과 따로다";
+// 스플랫을 얼마나 만들었나 = 그 노드의 진단 (diagnostics) 의 글 ("만드는 중 35 % · 약 4 분"). 1 초마다 온다 — 웹 map_surface.js 와 같다
+inline std::string splats_status(const std::string& splats_node) { return splats_node + ": 스플랫"; }
+//   만드는 중일 때만 보인다: 불러온 스플랫이 떠 있는데 "사진을 기다린다" 가 나오면 안 온 것처럼 읽힌다
+inline bool making_splats(const std::string& message) { return message.starts_with("만드는 중"); }
+inline constexpr const char* kSplatsProgressHelp = "지도를 저장하면 그때까지 만든 스플랫이 들어간다 (끝까지 기다리지 않아도 된다)";
 inline std::string mesh_node(const std::string& mesh_topic) {
   const auto slash = mesh_topic.rfind('/');
   return slash == std::string::npos ? std::string() : mesh_topic.substr(0, slash);

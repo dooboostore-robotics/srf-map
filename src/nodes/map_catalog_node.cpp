@@ -129,13 +129,13 @@ MapCatalogNode::MapCatalogNode(srf_engine::Context& context, std::string name, s
   create_service<srf_engine::msgs::Empty, srf_engine::msgs::Empty>(
       this->name() + "/unload_map", [this](const srf_engine::msgs::Empty& request) { return on_unload(request); });
   create_service<srf_engine::msgs::String, srf_engine::msgs::String>(
-      this->name() + "/get_map_image", [this](const srf_engine::msgs::String& request) { return on_get_image(request); });
+      this->name() + "/get_map_image", [this](const srf_engine::msgs::String& request) { return on_get_image(request); }, srf_engine::ServiceIntrospection::Metadata);
   create_service<srf_engine::msgs::String, srf_engine::msgs::String>(
-      this->name() + "/put_map_image", [this](const srf_engine::msgs::String& request) { return on_put_image(request); });
+      this->name() + "/put_map_image", [this](const srf_engine::msgs::String& request) { return on_put_image(request); }, srf_engine::ServiceIntrospection::Metadata);
   create_service<GetMapFileRequest, GetMapFileResponse>(
-      this->name() + "/get_map_file", [this](const GetMapFileRequest& request) { return on_get_file(request); });
+      this->name() + "/get_map_file", [this](const GetMapFileRequest& request) { return on_get_file(request); }, srf_engine::ServiceIntrospection::Metadata);
   create_service<PutMapFileRequest, PutMapFileResponse>(
-      this->name() + "/put_map_file", [this](const PutMapFileRequest& request) { return on_put_file(request); });
+      this->name() + "/put_map_file", [this](const PutMapFileRequest& request) { return on_put_file(request); }, srf_engine::ServiceIntrospection::Metadata);
   create_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(
       this->name() + "/set_slam_mode", [this](const srf_engine::msgs::String& request) { return on_set_slam_mode(request); });
   list_timer_ = create_timer(list_period_.value(), [this] { refresh(); });

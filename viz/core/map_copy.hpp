@@ -11,6 +11,7 @@ namespace srf_map::viz {
 
 // 지도를 다른 로봇으로 복사한다 (web · Qt): 원본 로봇 (from) 에서 파일을 읽어 (get_map_file) to 에 쓴다 (put_map_file) — 로봇끼리는 이어져 있지 않아 이 PC 가 중개한다.
 //   지도 = map.yaml · map.pgm (꼭) + map.id · markers.yaml · surface.ply · splats.ply · slam_state.bin · keyframe_clouds.bin (있으면; keyframe_clouds.bin 은 진짜 지도에서 6–46 MB). 실패하면 까닭을 던진다. 작업 스레드에서 부른다
+//   "<as>.<8 자리>.copying" 에 다 받은 뒤 한 번에 바꾼다 (replace_map): 도중에 끊기면 옛 as 가 그대로고, 바꾸면 옛 파일은 모두 .bak 이 된다
 void copy_map_files(srf_engine::Context& context, const srf_engine::net::AppFilter& from, const srf_engine::net::AppFilter& to, const std::string& name, const std::string& as);
 
 }  // namespace srf_map::viz

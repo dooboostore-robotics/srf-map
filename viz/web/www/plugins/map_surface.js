@@ -4,7 +4,6 @@ import { tr } from '../i18n.js';
 import { BlockMesh, drawMesh } from '../mesh3d.js';
 import { decodeCloud } from '../points3d.js';
 import { SplatCloud, drawSplats } from '../splats3d.js';
-import { topicPicker } from './topic_picker.js';
 import { FillChoice, diameterOf, fillControl } from './fill_choice.js';
 import { element, pointStyle } from './util.js';
 
@@ -268,11 +267,12 @@ export function init(viewerHost, options = {}) {
   topics.append(element('summary', '', tr('Topics')), box);
   box.style.cssText = 'width:min(360px, 80vw);padding:6px 0';
   controls.append(topics);
-  points = topicPicker(box, host, { label: tr('Points'), type: 'sensor_msgs/PointCloud2', kind: 21, topic: options.points || 'map_surface', key: 'map.points', qos: 'latched', onMessage() {} });
-  const mesh = (part, label, topic, key, qos) => topicPicker(box, host, { label, type: 'nvblox_msgs/Mesh', kind: 24, topic, key, qos, allOrigins: true, listening: false, watch: true,
+  const pick = (choice) => { const picker = document.createElement('srf-topic-picker'); picker.start(host, choice); box.append(picker); return picker; };
+  points = pick({ label: tr('Points'), type: 'sensor_msgs/PointCloud2', kind: 21, topic: options.points || 'map_surface', key: 'map.points', qos: 'latched', onMessage() {} });
+  const mesh = (part, label, topic, key, qos) => pick({ label, type: 'nvblox_msgs/Mesh', kind: 24, topic, key, qos, allOrigins: true, listening: false, watch: true,
     onMessage: (message, origin) => takeMesh(part, message, origin), onChange: () => { forget(part); if (part === 0) restartFill(); } });
   faces = [mesh(0, tr('Faces'), options.mesh || 'point_cloud_reconstruction/mesh', 'map.mesh', 'keep_all'), mesh(1, tr('Loaded faces'), 'map_mesh_loaded', 'map.mesh_loaded', 'latched')];
-  splatTopic = topicPicker(box, host, { label: tr('Loaded splats'), type: 'sensor_msgs/PointCloud2', kind: 21, topic: 'map_splats_loaded', key: 'map.splats', qos: 'latched', allOrigins: true, listening: false, onMessage: takeSplats, onChange: forgetSplats });
+  splatTopic = pick({ label: tr('Loaded splats'), type: 'sensor_msgs/PointCloud2', kind: 21, topic: 'map_splats_loaded', key: 'map.splats', qos: 'latched', allOrigins: true, listening: false, onMessage: takeSplats, onChange: forgetSplats });
   splatTopic.on = false;
   host.addSceneControl(controls, '3d');
   const liveNode = () => faces[0].topic.slice(0, Math.max(0, faces[0].topic.lastIndexOf('/')));

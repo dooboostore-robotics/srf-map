@@ -168,9 +168,9 @@ function nodeFill(parent, label, help, node, late = () => false) {
 
 // 불러온 면에 남은 구멍을 이 화면에서 메운다 (주소의 fill.로봇)
 const nameOf = (origin) => String(origin ?? '').split('#')[0];
-const loadedFill = (origin) => diameterOf(host.urlState.get('fill.' + nameOf(origin)) ?? '').value;  // 없으면 저장된 그대로
+const loadedFill = (origin) => diameterOf(host.router.getSearchParams().get('fill.' + nameOf(origin)) ?? '').value;  // 없으면 저장된 그대로
 function loadedFillChooser(parent) {
-  const control = fillControl(parent, tr('Fill holes of the loaded map'), LOADED_FILL_HELP, (value) => { host.urlState.set('fill.' + nameOf(host.reference()), value === 'none' ? null : value); show(); });
+  const control = fillControl(parent, tr('Fill holes of the loaded map'), LOADED_FILL_HELP, (value) => { host.router.replaceUpsertSearchParam({ ['fill.' + nameOf(host.reference())]: value === 'none' ? [] : [value] }); show(); });
   const loaded = new FillChoice();
   loaded.full = false;
   const show = () => {

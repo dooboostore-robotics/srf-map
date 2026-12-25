@@ -178,7 +178,7 @@ function initMapPicker() {
   let choices = new Map();  // 값 → { kind: 'own' | 'live' | 'map', origin?, name?, robots: [{origin, name}], ids? }
   // 고른 것 (주소의 floor): 'live,로봇' = 그 로봇의 지금 지도, 'map,로봇,지도 이름,origin,id' = 저장된 지도. null = 로봇마다 자기 지도
   const nameOf = (origin) => origin.split('#')[0];
-  const [kind, robot, name, mapOrigin, mapId] = host.urlState.list('floor');
+  const [kind, robot, name, mapOrigin, mapId] = host.router.getSearchParams().getAll('floor');
   let pick = kind === 'live' || kind === 'map' ? { kind, robot, name, ids: mapId ? { origin: mapOrigin, id: mapId } : null } : null;
   let signature = '';
   function render() {
@@ -242,7 +242,7 @@ function initMapPicker() {
   select.addEventListener('change', () => {
     const choice = choices.get(select.value) || { kind: 'own' };
     pick = choice.kind === 'own' ? null : { kind: choice.kind, robot: nameOf(choice.robots[0].origin), name: choice.robots[0].name, ids: choice.ids };
-    host.urlState.setList('floor', pick ? [pick.kind, pick.robot, ...(pick.kind === 'map' ? [pick.name, ...(pick.ids?.id ? [pick.ids.origin, pick.ids.id] : [])] : [])] : []);
+    host.router.replaceUpsertSearchParam({ floor: pick ? [pick.kind, pick.robot, ...(pick.kind === 'map' ? [pick.name, ...(pick.ids?.id ? [pick.ids.origin, pick.ids.id] : [])] : [])] : [] });
     apply();
   });
 

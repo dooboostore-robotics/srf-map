@@ -1,3 +1,5 @@
+English · [한국어](map_server_KO.md)
+
 # map_server — serve a map file on the `map` topic
 
 > **Summary**: Reads a yaml + PGM map file and publishes it on the `map` topic (latched); at runtime the `map_server/load_map` and `map_server/unload_map` services swap or remove it. Same role as nav2's `map_server`.
@@ -43,9 +45,9 @@ sequenceDiagram
 3. **Read**: reads with [map_io](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_io.md)'s `load_map(path, frame_id, now())` and publishes on the `topic_name` topic with `QOS_LATCHED`. Because it is latched, nodes that subscribe later receive it too.
 4. **Result codes**: file missing → 1, `MapIoError` → 2, any other exception → 255, success → 0.
 5. **Unload**: `unload_map` publishes an empty 0×0 map (resolution 0.05) on the same topic. Subscribers treat size 0 as "no map".
-6. **3D map**: on load, `surface.ply` next to the yaml is read and published as one `PointCloud2` on `loaded_surface_topic` (latched). If there is none, or on unload, an empty cloud is published so the previous map's 3D does not remain. A failed read only logs a warning.
-7. **Faces of the 3D map**: if `surface.ply` has faces (cartographer adds them on save when it builds the 3D map, or when its `map_mesh_memory_mb` is set), they go out as one latched `nvblox_msgs/Mesh` on `loaded_mesh_topic` (4.8 M triangles: 34 MB on the wire; the network splits it and puts it together). So a viewer can draw surfaces on a robot without a reconstruction node. Filled faces (`property uchar filled`) have colour alpha 0.4, the others 0.9. The file is read when the first subscriber comes and the message is then kept until the map changes; each later subscriber gets it once, the earlier ones nothing more. It is sent again when the file changes after loading (cartographer finishes the faces in the background). A map without faces, or `unload_map`, sends an empty mesh with `clear`. Vertices that only belong to faces are not part of `loaded_surface_topic`, so they never become costmap obstacles.
-8. **Gaussian splats**: `splats.ply` in the same folder goes out the same way on `loaded_splats_topic`, as one `PointCloud2` whose fields are the columns of the 3DGS `.ply` (500 000 splats: 52 MB, 44 MB on the wire), in the `map` frame. No file, or `unload_map`: width 0.
+6. **3D map**: on load, `surface.ply` next to the yaml is read and published as one `PointCloud2` on `loaded_surface_topic` (latched). Over 1.5 million points only one point per cell is sent (cells from 1 cm, made larger until it fits); the file stays as it is. If there is none, or on unload, an empty cloud is published so the previous map's 3D does not remain. A failed read only logs a warning.
+7. **Faces of the 3D map**: if `surface.ply` has faces (cartographer adds them on save when it builds the 3D map, or when its `map_mesh_memory_mb` is set), they go out as one latched `nvblox_msgs/Mesh` on `loaded_mesh_topic` (4.8 M triangles: 34 MB on the wire, figure of 2026-12-24; the network splits it and puts it together). So a viewer can draw surfaces on a robot without a reconstruction node. Filled faces (`property uchar filled`) have colour alpha 0.4, the others 0.9. The file is read when the first subscriber comes and the message is then kept until the map changes; each later subscriber gets it once, the earlier ones nothing more. It is sent again when the file changes after loading (cartographer finishes the faces in the background). A map without faces, or `unload_map`, sends an empty mesh with `clear`. Vertices that only belong to faces are not part of `loaded_surface_topic`, so they never become costmap obstacles.
+8. **Gaussian splats**: `splats.ply` in the same folder goes out the same way on `loaded_splats_topic`, as one `PointCloud2` whose fields are the columns of the 3DGS `.ply` (500 000 splats: 52 MB, 44 MB on the wire, figures of 2026-12-24), in the `map` frame. No file, or `unload_map`: width 0. Only binary little-endian files with `float` columns are read, and `x y z`, `f_dc_0..2`, `opacity`, `scale_0..2` and `rot_0..3` must be there; otherwise a warning is logged and width 0 is sent.
 
 ## Interface
 
@@ -88,7 +90,7 @@ sequenceDiagram
 nodes.push_back(std::make_unique<srf_map::MapServerNode>(
     context, "map_server",
     std::map<std::string, srf_engine::ParamValue>{
-        {"maps_directory", std::string("/home/robot/maps")},
+        {"maps_directory", std::string("maps")},
         {"yaml_filename", std::string("office/map.yaml")},
     }));
 ```
@@ -119,6 +121,7 @@ You can also call it directly from C++: `server.load("lab/map.yaml")`, `server.u
 
 ## Related docs
 
+- [Architecture](architecture.md) — when the big files are read · [Messages](messages.md) — `LoadMap` field by field
 - [map_io](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_io.md) · [map_saver](map_saver.md) · [map_catalog](map_catalog.md)
 - [cartographer](https://github.com/dooboostore-robotics/srf-cartographer#readme)
 

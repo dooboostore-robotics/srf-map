@@ -225,6 +225,7 @@ SRF_TEST(map_marker_codec_round_trip) {
 SRF_TEST(map_marker_remote_peer_upsert_and_topic) {
   // 다른 프로세스(웹 Viz 게이트웨이처럼)가 피어로 붙어 마커를 넣고, 토픽으로 받는다.
   srf_engine::Context::Options server_options;
+  server_options.network.security = false;
   server_options.network.name = "robot";
   server_options.network.host = "127.0.0.1";
   server_options.network.port = 0;
@@ -232,6 +233,7 @@ SRF_TEST(map_marker_remote_peer_upsert_and_topic) {
   srf_engine::Context robot(server_options);
   srf_map::MapMarkerNode server(robot, "map_marker");
   srf_engine::Context::Options client_options;
+  client_options.network.security = false;
   client_options.network.name = "viz";
   client_options.network.servers = {"127.0.0.1:" + std::to_string(robot.peer_network()->port())};
   srf_engine::Context viz(client_options);

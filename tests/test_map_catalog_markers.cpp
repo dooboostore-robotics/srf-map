@@ -101,6 +101,7 @@ SRF_TEST(map_catalog_copies_a_map_file_in_one_call) {
   using namespace srf_map;
   const fs::path directory = temp_dir("catalog_files");
   srf_engine::Context::Options robot_options, pc_options;
+  robot_options.network.security = pc_options.network.security = false;
   robot_options.network.name = "map_files_robot", robot_options.network.host = "127.0.0.1", robot_options.network.port = 0;
   srf_engine::Context context(robot_options);
   srf_engine::Node cartographer(context, "cartographer_node");

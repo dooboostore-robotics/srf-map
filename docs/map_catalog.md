@@ -1,3 +1,5 @@
+English · [한국어](map_catalog_KO.md)
+
 # map_catalog — manage maps by name (load, save, delete, switch modes, remember the last pose)
 
 > **Summary**: Loads, saves, and deletes maps laid out as `maps_directory/<name>/map.yaml` **by name**. Actual file reading and writing is delegated to the [map_server](map_server.md) and [map_saver](map_saver.md) services; on top of that it handles [cartographer](https://github.com/dooboostore-robotics/srf-cartographer#readme) mode switching, linking [map_marker](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_marker.md) marker files, announcing the start pose (`initialpose`), and **saving the last map and pose and restoring them on restart**, all in one go.
@@ -40,6 +42,7 @@ sequenceDiagram
     C->>S: load_map {"office/map.yaml"}
     S-->>C: RESULT_SUCCESS
     C->>K: set_parameters mode=localization
+    C->>K: load_state {"maps/office/slam_state.bin"}
     C->>M: load {"maps/office/markers.yaml"}
     C->>F: save {"map":"office", "pose":null}
     C->>C: pause pose recording for pose_settle seconds
@@ -54,7 +57,7 @@ flowchart TD
     A["1 s after node creation<br/>(state_file set and restore ≠ off)"] --> B{startup_map set?}
     B -- yes --> N[that name]
     B -- no --> C["map from state_file"]
-    N & C --> D{"does maps/<name>/map.yaml exist?"}
+    N & C --> D{"does maps/NAME/map.yaml exist?"}
     D -- no --> E[default_map]
     D -- yes --> G[that map]
     E --> H{name present?}
@@ -93,21 +96,21 @@ Every map folder has an **origin** and an **id** (16 hex digits each). A new map
 
 ### Copying a map between robots
 
-Robots are not connected to each other; a gateway reads a file from one (`get_map_file`) and writes it to the other (`put_map_file`; written to a `.tmp` file, then renamed). One call carries the whole file as bytes; the network layer splits it. While a file is copied, the robot's memory grows by about twice the file size (measured with a 111 MB `surface.ply` between two processes on a PC, with and without a token: 2.0 times when it is read, 2.0–2.3 times when it is written). A file over `max_message_size` (256 MiB) cannot be copied and the call fails saying so. Allowed files: `map.yaml`, `map.pgm`, `map.id`, `markers.yaml`, `surface.ply`, `splats.ply`, `slam_state.bin`, `keyframe_clouds.bin`. The reader decides which of them to ask for: the viewers' map copy leaves out `keyframe_clouds.bin` (tens to hundreds of MB), whose faces are already in `surface.ply`.
+Robots are not connected to each other; a gateway reads a file from one (`get_map_file`) and writes it to the other (`put_map_file`; written to a `.tmp` file, then renamed; when `map.yaml` arrives, a `splats.ply` already in that folder is moved to `splats.ply.bak`, because it belongs to the map that was there). One call carries the whole file as bytes; the network layer splits it. While a file is copied, the robot's memory grows by about twice the file size (measured on 2026-12-24 with a 111 MB `surface.ply` between two processes on a PC, with and without a token: 2.0 times when it is read, 2.0–2.3 times when it is written). A file over `max_message_size` (256 MiB) cannot be copied and the call fails saying so. Allowed files: `map.yaml`, `map.pgm`, `map.id`, `markers.yaml`, `surface.ply`, `splats.ply`, `slam_state.bin`, `keyframe_clouds.bin`. The reader decides which of them to ask for: the viewers' map copy leaves out `keyframe_clouds.bin` (tens to hundreds of MB), whose faces are already in `surface.ply`.
 
-Saving an edited map under a new name (`put_map_image` with `from`) also carries `keyframe_clouds.bin`, as a hard link so it takes no extra space. On a disk without hard links it is left behind.
+Saving an edited map under a new name (`put_map_image` with `from`) also carries `keyframe_clouds.bin` and `splats.ply`, as hard links so they take no extra space. On a disk without hard links they are left behind.
 
 ### Per-service behavior
 
 | Service | What it does |
 |---|---|
 | `load_map` | `map_server/load_map` → on success, cartographer `mode=localization` → cartographer `load_state` (`<name>/slam_state.bin`) → marker `load` → save the map name to the state file → pause pose recording for `pose_settle` → announce the start pose → publish `map_name`. Reloading the currently loaded map starts from the tracked pose instead of the start marker |
-| `save_map` | If the name is empty, `map_YYYYMMDD_HHMMSS` → `map_saver/save_map` (`<name>/map`) → marker `save` (`<name>/markers.yaml`) → cartographer `write_state` (`<name>/slam_state.bin`) → make this name the **current map** → save the state file with the current pose |
+| `save_map` | If the name is empty, `map_YYYYMMDD_HHMMSS` → `map_saver/save_map` (`<name>/map`) → marker `save` (`<name>/markers.yaml`) → cartographer `write_state` (`<name>/slam_state.bin`) → make this name the **current map** → save the state file with the current pose → renew the id. The SLAM mode stays as it is. `message` says what is missing although the map was saved (splats) |
 | `delete_map` | Deletes the whole folder. If it was the currently loaded map: `map_server/unload_map` → `mode=idle` → marker `clear` → clear the map in the state file |
 | `unload_map` | `map_server/unload_map` → `mode=idle` → marker `clear` → clear the map in the state file (the folder stays) |
 | `set_slam_mode` | Accepts only `mapping`/`localization`/`idle`. Changes cartographer's `mode` parameter. Switching to `mapping` **clears the old map's markers** (the new map has a different coordinate frame), unloads any loaded map from `map_server`, and clears the map in the state file |
 | `get_map_image` | JSON `{name, offset, length}` → `{ok, total, pgm (base64, at most 30000 bytes per call)}`, plus `yaml` and `start` (start marker x, y, yaw) on the first chunk. For a map editor |
-| `put_map_image` | JSON `{name, from, pgm, offset, total, yaml, start}`: chunks are sent in order (`total=0` = yaml only). An existing map must keep the same pgm size and gets `.bak` copies; a new name copies `map.pgm`, `map.yaml`, `markers.yaml`, `surface.ply` from `from`. `start` moves the start marker. If it is the loaded map, it is reloaded |
+| `put_map_image` | JSON `{name, from, pgm, offset, total, yaml, start}`: chunks are sent in order (`total=0` = yaml only). An existing map must keep the same pgm size and gets `.bak` copies; a new name copies `map.pgm`, `map.yaml`, `map.id`, `markers.yaml`, `surface.ply` from `from`. `start` moves the start marker (`robot_home` is made if there is none). If it is the loaded map, it is reloaded |
 
 `map_status` carries the latest result, latched, such as `"ready"`, `"loaded office"`, `"saved office"`, `"map not found: …"`, `"load failed: …"`, `"slam mode: mapping"`.
 
@@ -159,7 +162,7 @@ Saves write to a temporary file (`.tmp`) and rename it — if power is lost mid-
 
 | Direction | Name | Type | QoS | Description |
 |---|---|---|---|---|
-| Out | value of `map_list_topic` (default `map_list`) | `std_msgs/String` (JSON `[{name, origin, id, mesh, splats}]`) | `QOS_LATCHED` | Every map with its origin and id, sorted by name (see "List", "Map ids") |
+| Out | value of `map_list_topic` (default `map_list`) | `std_msgs/String` (JSON, see "List") | `QOS_LATCHED` | Every map with its origin and id, sorted by name (see "List", "Map ids") |
 | Out | value of `map_name_topic` (default `map_name`) | `std_msgs/String` | `QOS_LATCHED` | Current map name (`""` if none) |
 | Out | value of `map_status_topic` (default `map_status`) | `std_msgs/String` | `QOS_LATCHED` | Latest result |
 | Out | `initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | `QOS_DEFAULT` | Start marker / restored pose |
@@ -217,7 +220,7 @@ Saves write to a temporary file (`.tmp`) and rename it — if power is lost mid-
 #include "srf_map/nodes/map_saver_node.hpp"
 #include "srf_map/nodes/map_server_node.hpp"
 
-const std::string maps = "/home/robot/maps";
+const std::string maps = "maps";   // relative to the working directory, or an absolute path
 nodes.push_back(std::make_unique<srf_map::MapServerNode>(
     context, "map_server", std::map<std::string, srf_engine::ParamValue>{{"maps_directory", maps}}));
 nodes.push_back(std::make_unique<srf_map::MapSaverNode>(
@@ -273,6 +276,7 @@ markers:
 
 ## Related docs
 
+- [Architecture](architecture.md) — loading and saving with their failures · [Messages](messages.md) — every service field
 - [map_server](map_server.md) · [map_saver](map_saver.md) · [map_io](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_io.md) · [map_marker](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_marker.md)
 - [cartographer](https://github.com/dooboostore-robotics/srf-cartographer#readme) — modes, initialpose covariance → search window
 - [scheduler](https://github.com/dooboostore-robotics/srf-scheduler#readme) — another node with the same file persistence approach

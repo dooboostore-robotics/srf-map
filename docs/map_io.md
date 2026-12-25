@@ -1,3 +1,5 @@
+English · [한국어](map_io_KO.md)
+
 # map_io — read and write map files (yaml + PGM)
 
 > **Summary**: Reads map files in nav2 `map_server` format (`map.yaml` + 8-bit `map.pgm`) into an `OccupancyGrid` (`load_map`) and writes them back to files (`save_map`). Not a node, just **two functions**.
@@ -64,11 +66,15 @@ All errors are thrown as `MapIoError` (file missing, bad format, not a number, �
 ## Interface
 
 ```cpp
-namespace srf_engine::nodes {
-class MapIoError : public std::runtime_error;
+#include <stdexcept>
+#include <string>
+#include "srf_engine/msgs.hpp"
 
-msgs::OccupancyGrid load_map(const std::string& yaml_path, const std::string& frame_id = "map", double stamp = 0.0);
-std::string save_map(const msgs::OccupancyGrid& grid, const std::string& path_without_extension,
+namespace srf_map {
+class MapIoError : public std::runtime_error { using std::runtime_error::runtime_error; };
+
+srf_engine::msgs::OccupancyGrid load_map(const std::string& yaml_path, const std::string& frame_id = "map", double stamp = 0.0);
+std::string save_map(const srf_engine::msgs::OccupancyGrid& grid, const std::string& path_without_extension,
                      double free_thresh = 0.196, double occupied_thresh = 0.65);
 }
 ```
@@ -91,7 +97,7 @@ free_thresh: 0.196
 #include "srf_map/map_io.hpp"
 
 try {
-  srf_engine::msgs::OccupancyGrid grid = srf_map::load_map("maps/office/map.yaml", "map", node.now());
+  srf_engine::msgs::OccupancyGrid grid = srf_map::load_map("maps/office/map.yaml");
   // ... edit the map ...
   const std::string written = srf_map::save_map(grid, "maps/office_edited/map");
 } catch (const srf_map::MapIoError& error) {
@@ -113,6 +119,7 @@ try {
 
 ## Related docs
 
+- [Architecture](architecture.md) — which node uses which file
 - [map_server](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_server.md) · [map_saver](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_saver.md) · [map_catalog](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_catalog.md)
 
 ## Source locations

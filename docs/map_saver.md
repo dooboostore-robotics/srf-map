@@ -1,3 +1,5 @@
+English · [한국어](map_saver_KO.md)
+
 # map_saver — save the map from the `map` topic to files
 
 > **Summary**: On a `map_saver/save_map` service call, takes one map from the `map` topic (latched) and saves it as yaml + PGM files. Same role as nav2's `map_saver_server`.
@@ -24,8 +26,9 @@ sequenceDiagram
     alt not received within save_map_timeout
         S-->>U: result=false
     else received
-        S->>F: <path>.pgm + <path>.yaml (map_io::save_map)
-        S-->>U: result=true
+        S->>F: PATH.pgm + PATH.yaml (map_io::save_map)
+        S->>F: surface.ply, if a 3D map has arrived
+        S-->>U: result=true (false if the file cannot be written)
     end
 ```
 
@@ -47,6 +50,7 @@ sequenceDiagram
 |---|---|---|---|---|
 | In (only during a request) | request's `map_topic` (default `map`) | `nav_msgs/OccupancyGrid` | `QOS_LATCHED` | Map to save |
 | In | value of `map_surface_topic` (default `map_surface`) | `sensor_msgs/PointCloud2` | `QOS_SENSOR_DATA` | 3D map to save |
+| Out (only with `splats_save_service`) | `diagnostics` | `diagnostic_msgs/DiagnosticArray` | `QOS_DEFAULT` | Every second, `NODE: 스플랫 저장` (saving the splats): level 0 = saved or nothing saved yet, 1 = being written, or the reason why there are none |
 
 ### Services
 
@@ -65,8 +69,8 @@ sequenceDiagram
 | `occupied_thresh_default` | double | `0.65` | 0 < x < 1 | |
 | `maps_directory` | string | `""` | | Base for relative paths |
 | `map_surface_topic` | string | `"map_surface"` | | Read-only. `""` = no 3D map |
-| `splats_save_service` | string | `""` | | Service that writes the splats. `""` = none |
-| `splats_save_wait` | double | `30.0` | | Longest wait for the faces of this save (s) |
+| `splats_save_service` | string | `""` | | Read-only. Service that writes the splats. `""` = none |
+| `splats_save_wait` | double | `30.0` | ≥ 0 | How long to wait for a sign that this app makes faces (a new `keyframe_clouds.bin`) (s). Once there is one, the faces are waited for up to 10 minutes |
 
 ## Example
 
@@ -98,6 +102,7 @@ const auto response = call_service<srf_map::SaveMapRequest, srf_map::SaveMapResp
 
 ## Related docs
 
+- [Architecture](architecture.md) — a save from start to end · [Messages](messages.md) — `SaveMap` field by field
 - [map_io](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_io.md) · [map_server](map_server.md) · [map_catalog](map_catalog.md)
 
 ## Source locations

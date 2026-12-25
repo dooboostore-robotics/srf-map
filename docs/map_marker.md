@@ -1,3 +1,5 @@
+English · [한국어](map_marker_KO.md)
+
 # map_marker — markers and zones on the map (one node, one message)
 
 > **Summary**: Gathers **markers** (named 3D poses + size) and **zones** (polygon prisms, boxes, spheres, paths) on the map into a single `srf_msgs/MapMarkers` message, publishes it on the `map_markers` topic (latched), and lets any node add, update, or delete entries via services at runtime. Saved and loaded together with `markers.yaml` in the map folder.
@@ -186,10 +188,24 @@ call_service<srf_engine::msgs::MapMarkers, srf_engine::msgs::Bool>("map_marker/u
 Subscribing and using it:
 
 ```cpp
-subscribe<srf_engine::msgs::MapMarkers>("map_markers", [this](const srf_engine::msgs::MapMarkers& markers) {
-  if (const auto* bin = srf_map::find_marker(markers, "bin_can")) { goal_ = bin->pose; }
-  if (auto limit = srf_map::speed_limit_at(markers, x_, y_)) { max_speed_ = *limit; }
-}, srf_engine::QOS_LATCHED);   // latched, so a late subscriber still gets the current list
+#include "srf_engine/node.hpp"
+#include "srf_engine/qos.hpp"
+#include "srf_map/nodes/map_marker_node.hpp"
+
+class MyTask final : public srf_engine::Node {
+ public:
+  explicit MyTask(srf_engine::Context& context) : Node(context, "my_task") {
+    subscribe<srf_engine::msgs::MapMarkers>("map_markers", [this](const srf_engine::msgs::MapMarkers& markers) {
+      if (const auto* bin = srf_map::find_marker(markers, "bin_can")) { goal_ = bin->pose; }
+      if (auto limit = srf_map::speed_limit_at(markers, x_, y_)) { max_speed_ = *limit; }
+    }, srf_engine::QOS_LATCHED);   // latched, so a late subscriber still gets the current list
+  }
+  ~MyTask() override { shutdown(); }   // no callback after this
+
+ private:
+  srf_engine::msgs::Pose goal_;
+  double x_ = 0.0, y_ = 0.0, max_speed_ = 0.2;
+};
 ```
 
 Directly on the node object in the same process: `marker_node.upsert(update)`, `marker_node.remove({"can_1"})`, `marker_node.markers()`.
@@ -208,6 +224,7 @@ Directly on the node object in the same process: `marker_node.upsert(update)`, `
 
 ## Related docs
 
+- [Architecture](architecture.md) — how the marker file follows the map
 - [map_catalog](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_catalog.md) — ties maps to marker files; `role=start` start marker
 - [nav2](https://github.com/dooboostore-robotics/srf-nav/blob/main/docs/nav2/README.md) — costmap `keepout_filter` / `speed_filter`
 - [collision_monitor](https://github.com/dooboostore-robotics/srf-nav/blob/main/docs/collision_monitor.md) — real-time safety zones around the robot (separate from map zones)

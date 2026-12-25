@@ -123,7 +123,7 @@ class NodeFill final : public QObject {
           for (const auto& filter : filters) {
             const srf_engine::net::detail::PublishTargetScope scope(filter);
             std::string error;
-            if (!model.set_parameters(node, {{kFillParameter, value}}, error)) failures += (failures.empty() ? "" : " · ") + (filter.name.empty() ? "" : filter.name + ": ") + error;
+            if (!model.set_parameters(node, {{kFillParameter, value}}, error)) failures += (failures.empty() ? "" : " · ") + (filter.any() ? "" : srf_engine::net::to_string(filter) + ": ") + error;
           }
           return failures;
         },

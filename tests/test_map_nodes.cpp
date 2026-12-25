@@ -526,18 +526,21 @@ SRF_TEST(map_server_first_two_viewers_at_once_get_the_splats_once_each) {
   srf_map::save_map(make_grid(4, 3), (directory / "map").string());
   constexpr std::size_t kCount = 60000;  // 6 MB
   write_test_splats(directory / "splats.ply", kCount);
-  for (const std::string token : {"", "a-token-long-enough-for-the-check"}) {
+  const std::string secret = srf_engine::net::new_secret_key(), open = srf_engine::net::public_key_of(secret);
+  for (const bool keyed : {false, true}) {
     for (int delay = 0; delay < 100; delay += 9) {
       srf_engine::Context::Options options;
-      options.network.name = "robot", options.network.host = "127.0.0.1", options.network.port = 0, options.network.announce = false, options.network.token = token;
+      options.network.name = "robot", options.network.host = "127.0.0.1", options.network.port = 0, options.network.announce = false, options.network.secret_key = secret;
+      options.network.security = keyed;
+      if (keyed) options.network.add_client("/viewer.*/", open);
       srf_engine::Context robot(options);
       srf_map::MapServerNode server(robot, "map_server", {{"maps_directory", directory.string()}, {"yaml_filename", std::string("map.yaml")}});
       std::atomic<int> got[2] = {0, 0}, bad{0};
       std::vector<std::unique_ptr<srf_engine::Context>> viewers;
       for (int i = 0; i < 2; ++i) {
         srf_engine::Context::Options viewer;
-        viewer.network.name = "viewer" + std::to_string(i), viewer.network.receive_from_known_apps = true;
-        viewer.network.add_server("127.0.0.1", robot.peer_network()->port(), token);
+        viewer.network.name = "viewer" + std::to_string(i), viewer.network.security = keyed, viewer.network.trust_known_apps = true, viewer.network.secret_key = secret;
+        viewer.network.add_server("127.0.0.1", robot.peer_network()->port(), keyed ? open : "");
         viewers.push_back(std::make_unique<srf_engine::Context>(viewer));
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(100));  // 둘 다 붙은 뒤
@@ -642,6 +645,7 @@ SRF_TEST(map_saver_asks_for_the_splats) {
   {  // 스플랫 노드가 다른 앱에 있고 rpc_timeout_sec 보다 오래 걸린다: 답은 놓쳐도 다 적힌 파일은 받는다
     count = 9, delay_ms = 1500;
     srf_engine::Context::Options robot, other;
+    robot.network.security = other.network.security = false;
     robot.network.host = "127.0.0.1", robot.network.port = 0, robot.network.announce = false;
     srf_engine::Context far(robot);
     auto slow = far.services().create_service<srf_engine::msgs::String, srf_engine::msgs::Bool>("far/save", [&](const srf_engine::msgs::String& path) {

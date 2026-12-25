@@ -1,4 +1,4 @@
-import { tr } from '../i18n.js';
+import { say, t, tr } from '../i18n.js';
 import { init as initSurface } from './map_surface.js';  // 3D 지도 (map_surface) 도 Map 플러그인이 같이 그린다
 // 지도 표시 (srf-map): map 토픽 (nav_msgs/OccupancyGrid) — 2D 는 이미지 (벽 어두움 · 빈 곳 밝음 · 모름 투명), 3D 는 점.
 // slam_status 가 오는데 mapping · localization 이 아니면 (idle) 래치된 옛 지도를 숨긴다. Fit 은 지도 전체를 맞춘다.
@@ -168,7 +168,7 @@ function initMapPicker() {
   const box = document.createElement('div');
   const title = document.createElement('div');
   title.className = 'view-map-title';
-  title.textContent = tr('srf-map.map.floor_map_one_for_all');
+  say(title, t('srf-map.map.floor_map_one_for_all'));
   const select = document.createElement('select');
   const note = document.createElement('div');
   note.className = 'view-map-note';
@@ -199,10 +199,10 @@ function initMapPicker() {
     const sig = JSON.stringify([robots.map(label), [...groups.entries()].map(([k, g]) => [k, g.robots]), pick]);
     if (sig === signature) return apply();
     signature = sig;
-    select.replaceChildren(new Option(tr('srf-map.map.each_robots_own_map_drawn'), 'own'));
+    select.replaceChildren(say(new Option('', 'own'), t('srf-map.map.each_robots_own_map_drawn')));
     if (common.length) {
       const group = document.createElement('optgroup');
-      group.label = tr('srf-map.map.common_the_same_map_same');
+      say(group, t('srf-map.map.common_the_same_map_same'), 'label');
       for (const [key, g] of common) {
         const value = 'map:' + key;
         next.set(value, { kind: 'map', ids: g.ids, robots: g.robots });
@@ -214,7 +214,7 @@ function initMapPicker() {
       const group = document.createElement('optgroup');
       group.label = label(origin);
       next.set('live:' + origin, { kind: 'live', origin, robots: [{ origin }] });
-      group.append(new Option(tr('srf-map.map.current_map_live', label(origin)), 'live:' + origin));
+      group.append(say(new Option('', 'live:' + origin), t('srf-map.map.current_map_live', label(origin))));
       for (const [key, g] of groups) {
         if (commonKeys.has(key)) continue;  // 공통으로 위에 묶였다
         const mine = g.robots.find((r) => r.origin === origin);
@@ -250,24 +250,24 @@ function initMapPicker() {
   let fetched = null, fetching = '';  // { key, grid }
   function apply() {
     const choice = choices.get(select.value) || { kind: 'own' };
-    if (choice.kind === 'own') { host.setMapSource(undefined); note.className = 'view-map-note'; note.textContent = tr('srf-map.map.draws_each_robots_own_map'); return; }
-    if (choice.kind === 'live') { host.setMapSource(choice.origin); note.className = 'view-map-note'; note.textContent = tr('srf-map.map.the_map_uses_now', label(choice.origin), loaded.get(choice.origin) || tr('srf-map.map.slam_running')); return; }
+    if (choice.kind === 'own') { host.setMapSource(undefined); note.className = 'view-map-note'; say(note, t('srf-map.map.draws_each_robots_own_map')); return; }
+    if (choice.kind === 'live') { host.setMapSource(choice.origin); note.className = 'view-map-note'; say(note, t('srf-map.map.the_map_uses_now', label(choice.origin), loaded.get(choice.origin) || t('srf-map.map.slam_running'))); return; }
     const using = choice.robots.filter((r) => loaded.get(r.origin) === r.name);
     const common = new Set(choice.robots.map((r) => r.origin)).size > 1;
     note.className = common ? 'view-map-note common' : 'view-map-note';
     if (using.length) {
       host.setMapSource(using[0].origin);
-      note.textContent = (common ? `${tr('srf-map.map.common_map')} · ` : '') + tr('srf-map.map.robots_using_this_map_drawn', using.map((r) => label(r.origin)).join(', '));
+      say(note, t((tr) => (common ? `${tr('srf-map.map.common_map')} · ` : '') + tr('srf-map.map.robots_using_this_map_drawn', using.map((r) => label(r.origin)).join(', '))));
       return;
     }
     const key = choice.ids?.id || `${choice.robots[0].origin}\t${choice.robots[0].name}`;
     host.setMapSource('static');
-    if (fetched?.key === key) { note.textContent = (common ? `${tr('srf-map.map.common_map')} · ` : '') + tr('srf-map.map.no_robot_uses_this_map'); return; }
+    if (fetched?.key === key) { say(note, t((tr) => (common ? `${tr('srf-map.map.common_map')} · ` : '') + tr('srf-map.map.no_robot_uses_this_map'))); return; }
     if (fetching === key) return;
     fetching = key;
-    note.textContent = tr('srf-map.map.getting_the_saved_map');
+    say(note, t('srf-map.map.getting_the_saved_map'));
     fetchMap(choice.robots[0]).then((grid) => { fetched = { key, grid }; fetching = ''; apply(); })
-      .catch((error) => { fetching = ''; note.textContent = tr('srf-map.map.cannot_get_the_map', error.message); });
+      .catch((error) => { fetching = ''; say(note, t('srf-map.map.cannot_get_the_map', error.message)); });
   }
   setInterval(render, 1500);
 
@@ -286,7 +286,7 @@ function initMapPicker() {
     const choice = choices.get(select.value) || { kind: 'own' };
     // 바닥 지도와 같은가: base = 바닥이 이 로봇의 지도, same = 같은 지도 (origin · id), other = 다른 지도 (좌표가 어긋날 수 있다)
     const tone = choice.kind === 'own' ? '' : select.value === value ? (choice.kind === 'live' ? 'base' : 'same') : 'other';
-    const note = (name ? `${name}${mapIds?.id ? ` · ${short(mapIds.origin)}/${short(mapIds.id)}` : ''}` : `${tr('srf-map.map.slam_running')} (live)`) + (tone === 'other' ? ` · ${tr('srf-map.map.another_map')}` : '');
+    const note = t((tr) => (name ? `${name}${mapIds?.id ? ` · ${short(mapIds.origin)}/${short(mapIds.id)}` : ''}` : `${tr('srf-map.map.slam_running')} (live)`) + (tone === 'other' ? ` · ${tr('srf-map.map.another_map')}` : ''));
     return { note, tone };
   });
 

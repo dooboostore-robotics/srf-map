@@ -371,7 +371,8 @@ std::filesystem::path MapCatalogNode::map_path(const std::string& name) const {
 
 bool MapCatalogNode::safe_name(const std::string& name) {
   return !name.empty() && name != "." && name != ".." && name.find('/') == std::string::npos &&
-         name.find('\\') == std::string::npos;
+         name.find('\\') == std::string::npos &&
+         std::none_of(name.begin(), name.end(), [](unsigned char c) { return c < 0x20; });  // NUL 뒤는 파일 시스템이 못 본다: ".." + NUL 은 ".." 이 된다
 }
 
 std::string MapCatalogNode::loaded_name() const {

@@ -88,7 +88,7 @@ maps_directory/            (비우면 지금 작업 폴더)
 ```
 
 - **목록**: `list_period` 초마다 `maps_directory` 아래에서 `map.yaml` 이 든 폴더의 이름을 모아 차례로 놓고, 목록이 바뀔 때만 `map_list` 에 낸다: 이름 차례의 JSON 배열 `[{"name": "office", "origin": "…", "id": "…", "mesh": true, "splats": 0}, …]` (`splats`: `splats.ply` 에 든 스플랫 수. `mesh`: `surface.ply` 에 면이 있다. 그때는 `filled`: 구멍을 메운 면이 있다, `fill_holes`: 저장할 때의 `fill_holes_3d` 값이고 파일에 없으면 `""`. id 가 없는 지도는 `origin` · `id` 가 `""` 다, "지도 id" 를 보라).
-- **이름 규칙**: 비어 있지 않고, `.` 이나 `..` 이 아니며, `/` 나 `\` 가 없어야 한다. 요청에 `office/map.yaml` (불러오기, 삭제) 이나 `office/map` (저장) 처럼 뒤가 붙어 오면 떼고 이름만 쓴다.
+- **이름 규칙**: 비어 있지 않고, `.` 이나 `..` 이 아니며, `/` · `\` · 제어 글자 (0x20 아래) 가 없어야 한다. 요청에 `office/map.yaml` (불러오기, 삭제) 이나 `office/map` (저장) 처럼 뒤가 붙어 오면 떼고 이름만 쓴다.
 
 ### 지도 id (`map.id`)
 

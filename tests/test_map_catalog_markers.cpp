@@ -143,6 +143,30 @@ SRF_TEST(map_catalog_copies_a_map_file_in_one_call) {
   CHECK(!fs::exists(directory / "robot1-room" / "splats.ply") && fs::exists(directory / "robot1-room" / "splats.ply.bak"));
 }
 
+// 지도 이름이 폴더 밖이나 폴더 전체를 가리키지 못한다: NUL 하나는 지도 폴더 전체, ".." + NUL 은 그 위 폴더가 된다
+SRF_TEST(map_catalog_refuses_names_that_leave_the_maps_folder) {
+  using namespace srf_map;
+  const fs::path root = temp_dir("names"), maps = root / "maps";
+  fs::create_directories(maps / "a");
+  std::ofstream(maps / "a" / "map.yaml") << "x";
+  std::ofstream(maps / "a" / "map.pgm") << "x";
+  std::ofstream(root / "keep.txt") << "k";
+  srf_engine::Context context;
+  srf_engine::Node cartographer(context, "cartographer_node");
+  (void)cartographer.declare_parameter<std::string>("mode", std::string("idle"));
+  MapCatalogNode catalog(context, "map_catalog", {{"maps_directory", maps.string()}, {"list_period", 10.0}});
+  srf_engine::Node client(context, "client");
+  const std::string zero(1, '\0');
+  for (const std::string& name : {std::string(), std::string("."), std::string(".."), std::string("../x"), std::string("a\\b"), zero, "." + zero, ".." + zero, "a" + zero, std::string("a\nb"), std::string("a\x1f")}) {
+    CHECK((!client.call_service<DeleteMapRequest, DeleteMapResponse>("map_catalog/delete_map", DeleteMapRequest{name}).result));
+    CHECK((!client.call_service<PutMapFileRequest, PutMapFileResponse>("map_catalog/put_map_file", {name, "map.yaml", {1}}).result));
+    CHECK((!client.call_service<GetMapFileRequest, GetMapFileResponse>("map_catalog/get_map_file", {name, "map.yaml"}).result));
+    CHECK(fs::exists(maps / "a" / "map.pgm") && fs::exists(root / "keep.txt") && !fs::exists(maps / "map.yaml") && !fs::exists(root / "map.yaml"));
+  }
+  CHECK((client.call_service<PutMapFileRequest, PutMapFileResponse>("map_catalog/put_map_file", {"한글 방@robot", "map.yaml", {1}}).result));  // 0x80 위의 글자는 된다
+  CHECK((client.call_service<DeleteMapRequest, DeleteMapResponse>("map_catalog/delete_map", DeleteMapRequest{"a"}).result && !fs::exists(maps / "a")));
+}
+
 // 지도마다 id 두 개 (map.id: origin · id): 처음 보면 정해 두고 (옛 지도도, origin = id), 고치면 id 만 바뀌고 origin 은 그대로,
 // 복사하면 둘 다 따라가고, 이름을 바꿔 갈라져 나온 지도는 원본의 origin 을 잇는다
 SRF_TEST(map_catalog_gives_every_map_an_origin_and_an_id) {

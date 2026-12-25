@@ -126,10 +126,10 @@ void MarkersWebPlugin::configure(srf_viz::web::VizWebHost& host) {
     return result;
   });
 
-  host.rpc().add("markers/save", [&context](const srf_engine::Json& params, const srf_viz::web::WebRpc::Notify&) {
-    // 빈 경로 = 지금 지도의 markers.yaml (map_catalog가 불러온 지도)
+  host.rpc().add("markers/save", [&context](const srf_engine::Json&, const srf_viz::web::WebRpc::Notify&) {
+    // 빈 경로 = 지금 지도의 markers.yaml (map_catalog가 불러온 지도). 경로는 브라우저에게서 받지 않는다: 로봇의 아무 파일이나 덮어쓰게 된다
     const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::Bool>(
-        "map_marker/save", srf_engine::msgs::String{params["path"].as_string()});
+        "map_marker/save", srf_engine::msgs::String{});
     srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = response.data;
     return result;

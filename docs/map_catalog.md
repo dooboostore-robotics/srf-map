@@ -88,7 +88,7 @@ maps_directory/            (current working directory if empty)
 ```
 
 - **List**: every `list_period` seconds, collects and sorts the names of folders under `maps_directory` that contain `map.yaml`, and publishes them on `map_list` only when the list changes: a JSON array sorted by name, `[{"name": "office", "origin": "…", "id": "…", "mesh": true, "splats": 0}, …]` (`splats`: the number of splats in its `splats.ply`; `mesh`: its `surface.ply` has faces, and then `filled`: some of them fill holes, `fill_holes`: the `fill_holes_3d` it was saved with, `""` when the file does not say; `origin` · `id` are `""` for a map without an id, see "Map ids").
-- **Naming rules**: must be non-empty, not `.` or `..`, and contain no `/` or `\`. If a request comes with a suffix such as `office/map.yaml` (load, delete) or `office/map` (save), the suffix is stripped and only the name is used.
+- **Naming rules**: must be non-empty, not `.` or `..`, and contain no `/`, `\` or control character (below 0x20). If a request comes with a suffix such as `office/map.yaml` (load, delete) or `office/map` (save), the suffix is stripped and only the name is used.
 
 ### Map ids (`map.id`)
 

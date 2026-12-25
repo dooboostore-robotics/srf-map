@@ -233,7 +233,7 @@ export function init(host) {
   // 로봇마다 자기 마커 · 구역 (지도가 달라질 수 있다). 패널 (목록 · 편집) 은 보는 로봇 것, 2D · 3D 는 그리는 로봇 것
   const byOrigin = new Map();
   const empty = { markers: [], zones: [] };
-  const focusKey = () => host.focusRobot?.() || '';
+  const focusKey = () => host.reference?.() || '';
   host.onTopic('map_markers', (message, origin) => {
     if (!message) return;
     byOrigin.set(origin || '', { markers: message.markers || [], zones: message.zones || [] });
@@ -247,7 +247,7 @@ export function init(host) {
   }
   setInterval(syncData, 500);  // 보는 로봇이 바뀌면 패널도
   const drawData = () => {
-    const origin = host.drawingRobot?.()?.origin;
+    const origin = host.drawingApp?.()?.origin;
     return origin ? byOrigin.get(origin) ?? empty : data;
   };
 

@@ -17,15 +17,15 @@ export function init(host) {
   const renderPerTarget = () => {
     const targets = host.targets?.() ?? [];
     perTarget.hidden = targets.length < 2;
-    perTarget.textContent = targets.map((origin) => `${origin === host.reference() ? '★' : '·'} ${host.robotLabel(origin)}  ${mapOf.get(origin) || '-'}`).join('\n');
+    perTarget.textContent = targets.map((origin) => `${origin === host.reference() ? '★' : '·'} ${host.appLabel(origin)}  ${mapOf.get(origin) || '-'}`).join('\n');
   };
   host.onTopic('map_name', (message, origin) => { mapOf.set(origin, String(message.data || '')); renderPerTarget(); }, { allOrigins: true });
-  window.addEventListener('robot-targets', renderPerTarget);
+  window.addEventListener('app-targets', renderPerTarget);
   // 대상 모두에게 같은 rpc — 실패한 로봇만 모아 알린다
   const toTargets = async (method, params, ok = () => true) => {
     const replies = await host.rpcTargets(method, params);
     const failed = replies.filter((reply) => reply.error || !ok(reply.value));
-    if (failed.length) throw new Error(failed.map((reply) => `${host.robotLabel(reply.origin) || tr('robot')}: ${reply.error?.message || JSON.stringify(reply.value)}`).join(' · '));
+    if (failed.length) throw new Error(failed.map((reply) => `${host.appLabel(reply.origin) || tr('robot')}: ${reply.error?.message || JSON.stringify(reply.value)}`).join(' · '));
     return replies;
   };
 
@@ -45,9 +45,9 @@ export function init(host) {
   const idsOf = (origin, name) => (mapIds.get(origin) ?? mapIds.get(''))?.[name];
   const idText = (origin, name) => { const ids = idsOf(origin, name); return ids?.id ? ` · ${(ids.origin || '').slice(0, 6)}/${ids.id.slice(0, 6)}` : ''; };
   const idLong = (origin, name) => { const ids = idsOf(origin, name); return ids?.id ? ` · origin ${(ids.origin || '').slice(0, 6)} · id ${ids.id.slice(0, 6)}` : ''; };
-  const manyRobots = () => (host.robots?.() ?? []).length > 1;
-  const focusTag = () => host.focusRobot?.() || '';
-  const robotTag = (origin) => host.robotLabel?.(origin) || origin;
+  const manyRobots = () => (host.apps?.() ?? []).length > 1;
+  const focusTag = () => host.reference?.() || '';
+  const robotTag = (origin) => host.appLabel?.(origin) || origin;
   function renderMapList() {
     const current = mapSelect.value;
     mapSelect.replaceChildren(new Option(tr('(select a map)'), ''));
@@ -63,7 +63,7 @@ export function init(host) {
   // 다른 로봇에서 지도를 가져온다: 로봇 (지금 로봇 빼고) → 그 로봇의 지도 → 저장 이름 → 이 로봇에 한 벌 복사 (원본은 그대로)
   function importMap() {
     const here = focusTag();
-    const others = (host.robots?.() ?? []).filter((robot) => robot.origin !== here);
+    const others = (host.apps?.() ?? []).filter((app) => app.origin !== here);
     if (!here && manyRobots()) { host.toast(tr('Choose the robot that gets the map first ("Robot" above)')); return; }
     if (!others.length) { host.toast(tr('There is no other robot to copy from')); return; }
     const overlay = document.createElement('div');
@@ -222,7 +222,7 @@ export function init(host) {
   }, { allOrigins: true });
   setInterval(() => { renderMapList(); syncImport(); }, 2000);  // 로봇이 붙고 떨어지거나 보는 로봇이 바뀌면 다시
   // 보는 로봇을 바꾸면 앞 로봇의 값을 지운다 — 새 로봇의 마지막 값은 코어가 곧 다시 준다
-  window.addEventListener('robot-focus', () => {
+  window.addEventListener('app-reference', () => {
     for (const node of [loadedName, mapStatus]) setLevel(node, '-');
     renderMapList();
   });

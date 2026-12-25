@@ -30,7 +30,7 @@ let flat = false;   // 면이 있는데 WebGL 이 없어 못 그렸다
 let restartFill = () => {};  // 면 토픽이 바뀌면 다른 노드다: 다시 읽는다
 
 function takeMesh(part, message, origin = '') {
-  const here = new Set(host.robots().map((robot) => robot.origin));
+  const here = new Set(host.apps().map((app) => app.origin));
   for (const [old, pair] of meshes) if (old && old !== origin && !here.has(old)) { for (const mesh of pair) mesh.clear(); meshes.delete(old); }  // 떠난 로봇
   const mesh = pairOf(origin)[part];
   if (!mesh.apply(message) && part === 0) getMesh(origin);
@@ -97,7 +97,7 @@ function forgetSplats() {
   clouds.clear();
 }
 function takeSplats(message, origin = '') {
-  const here = new Set(host.robots().map((robot) => robot.origin));
+  const here = new Set(host.apps().map((app) => app.origin));
   for (const [old, cloud] of clouds) if (old && old !== origin && !here.has(old)) { cloud.clear(); clouds.delete(old); }  // 떠난 로봇
   if (!clouds.has(origin)) clouds.set(origin, new SplatCloud());
   clouds.get(origin).apply(message);
@@ -123,7 +123,7 @@ function nodeFill(parent, label, help, node, late = () => false) {
   const show = () => { control.line.hidden = !fill.value; control.render(fill, error); };
   const failures = (replies) => replies.map(({ origin, value, error: failed }) => {
     const result = value?.results?.[0];
-    return result?.successful ? '' : `${host.robotLabel(origin) || 'robot'}: ${failed?.message || result?.reason || tr('no answer')}`;
+    return result?.successful ? '' : `${host.appLabel(origin) || 'robot'}: ${failed?.message || result?.reason || tr('no answer')}`;
   }).filter(Boolean).join(' · ');
   const change = (value) => ({ node: node(), parameters: { fill_holes: value } });
   async function read() {
@@ -161,7 +161,7 @@ function nodeFill(parent, label, help, node, late = () => false) {
     show();
     read();
   };
-  window.addEventListener('robot-focus', restart);
+  window.addEventListener('app-reference', restart);
   setInterval(() => { if (parent.offsetParent !== null) read(); }, 5000);  // 다른 화면이 바꾼 것 · 늦게 붙은 노드
   restart();
   return () => { fills.clear(); restart(); };
@@ -181,7 +181,7 @@ function loadedFillChooser(parent) {
     control.line.hidden = !hasLoadedFaces();
     control.render(loaded, loaded.value === 'none' || !mesh?.triangles ? '' : mesh.holes === null ? tr('filling') : tr('%s filled', mesh.holes));
   };
-  window.addEventListener('robot-focus', () => { control.reset(); show(); });
+  window.addEventListener('app-reference', () => { control.reset(); show(); });
   setInterval(show, 500);
   show();
 }
@@ -201,13 +201,13 @@ function nodeStatus(parent, what, label, title, nodeOf) {
     const status = message.status.find((one) => one.name === nodeOf() + ': ' + what);
     if (status) { told.set(origin, { message: status.message, level: status.level, at: performance.now() }); show(); }
   }, { allOrigins: true });
-  window.addEventListener('robot-focus', show);
+  window.addEventListener('app-reference', show);
   setInterval(show, 1000);
   show();
 }
 
 function draw3d(ctx, info, part) {
-  const origin = info.robot ?? '';
+  const origin = info.app ?? '';
   sync(origin);
   if (since && !part && !asked.has(origin)) { pairOf(origin)[0].waitWhole(); getMesh(origin); }
   if (since && part && origin === (host.reference() ?? '')) look.tell(receiving(tr('loaded faces'), faces[1].topic, origin));

@@ -18,7 +18,7 @@ export function watchSlamConfig(host, body, draw) {
   };
   const tick = () => { if (body.offsetParent !== null) read(); };
   setInterval(tick, 2000);
-  window.addEventListener('robot-focus', () => { ++turn; draw(null); tick(); });
+  window.addEventListener('app-reference', () => { ++turn; draw(null); tick(); });
   tick();
   return () => read(true);
 }
@@ -120,7 +120,7 @@ export function saveFill(host, parent, refresh) {
       one.busy(false);
       one.error = replies.map(({ origin, value: answer, error }) => {
         const result = answer?.results?.[0];
-        return result?.successful ? '' : `${host.robotLabel(origin) || 'robot'}: ${error?.message || result?.reason || tr('no answer')}`;
+        return result?.successful ? '' : `${host.appLabel(origin) || 'robot'}: ${error?.message || result?.reason || tr('no answer')}`;
       }).filter(Boolean).join(' · ');
       refresh();
     }) };
@@ -128,7 +128,7 @@ export function saveFill(host, parent, refresh) {
     return one;
   };
   const solid = control(tr('3D faces'), HELP_3D, 'fill_holes_3d'), flat = control(tr('2D map'), HELP_2D, 'fill_holes_2d');
-  window.addEventListener('robot-focus', () => { for (const one of [solid, flat]) one.error = '', one.reset(); });
+  window.addEventListener('app-reference', () => { for (const one of [solid, flat]) one.error = '', one.reset(); });
   return (config) => {
     const save = config?.save;
     box.hidden = !save;

@@ -152,7 +152,7 @@ export function init(viewerHost, entry) {
     draw2d() { if (visible()) host.draw.grid2d('map', mapCanvas, 1.0); },
     draw3d: in3d(() => { if (visible()) draw3dMapPoints(); }),
   });
-  if (host.addSceneControl && host.robots) initMapPicker();
+  if (host.addSceneControl && host.apps) initMapPicker();
 }
 
 // ---- 여러 로봇을 한 지도 위에: 2D · 3D 오른쪽 아래 "지도" 고르기 ----
@@ -162,7 +162,7 @@ export function init(viewerHost, entry) {
 //   shortcut: 로봇마다 map 좌표가 같다고 본다 (같은 지도를 불러와 localization 한 로봇끼리만 맞는다), 받아 온 저장 지도는 2D 칸만 (3D 표면 없음)
 function initMapPicker() {
   const lists = new Map(), ids = new Map(), loaded = new Map();  // 로봇 꼬리표 → 지도 이름들 · {이름: {origin, id}} · 불러온 지도 이름
-  const label = (origin) => host.robotLabel?.(origin) || origin;
+  const label = (origin) => host.appLabel?.(origin) || origin;
   const short = (v) => String(v || '').slice(0, 6);
 
   const box = document.createElement('div');
@@ -182,7 +182,7 @@ function initMapPicker() {
   let pick = kind === 'live' || kind === 'map' ? { kind, robot, name, ids: mapId ? { origin: mapOrigin, id: mapId } : null } : null;
   let signature = '';
   function render() {
-    const robots = (host.robots?.() ?? []).map((robot) => robot.origin);
+    const robots = (host.apps?.() ?? []).map((app) => app.origin);
     const next = new Map([['own', { kind: 'own', robots: [] }]]);
     // 같은 지도 (origin · id 같음) 끼리 묶는다
     const groups = new Map();
@@ -279,7 +279,7 @@ function initMapPicker() {
     if (name) for (const [value, choice] of choices) if (choice.kind === 'map' && choice.robots.some((r) => r.origin === origin && r.name === name)) return value;
     return 'live:' + origin;
   };
-  host.setViewRobotExtra?.((origin) => {
+  host.setViewAppExtra?.((origin) => {
     const name = loaded.get(origin);
     const mapIds = name ? ids.get(origin)?.[name] : null;
     const value = robotMapValue(origin);

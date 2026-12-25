@@ -51,7 +51,7 @@ SRF_TEST(viz_marker_draw_color_footprint_label) {
   m.scale = {0.17, 0.07, 0.04};
   m.pose.position.z = 0.25;
   m.properties = {{"locked", "yes"}, {"class", "can"}, {"pose", "lying"}};
-  CHECK(marker_label(m) == "🔒 can_1 can 17×7×4 cm z0.25 누움 0°");
+  CHECK(marker_label(m) == "🔒 can_1 can 17×7×4 cm z0.25 lying 0°");
 
   CHECK(set_field("z=0.1; size=1,2", "size", "3,4,5") == "z=0.1; size=3,4,5");
   CHECK(set_field("z=0.1", "size", "0.5") == "z=0.1; size=0.5");

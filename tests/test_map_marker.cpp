@@ -303,7 +303,7 @@ SRF_TEST(map_marker_autosave_is_live_and_file_is_read_only) {  // autosave 는 �
   if (response.results.size() == 2) {
     CHECK(response.results[0].successful);
     CHECK(!response.results[1].successful);
-    CHECK(response.results[1].reason.find("읽기 전용") != std::string::npos);
+    CHECK(response.results[1].reason.find("read-only") != std::string::npos);
   }
   server.upsert(sample());
   CHECK(!fs::exists(file));  // autosave 를 껐으니 쓰지 않는다

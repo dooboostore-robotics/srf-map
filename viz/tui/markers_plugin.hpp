@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/tui/plugin.hpp"
 
 namespace srf_map::viz {
@@ -13,7 +14,7 @@ class MarkersTuiPlugin final : public srf_viz::tui::Plugin {
  public:
   explicit MarkersTuiPlugin(std::string menu_key = "k");
   ~MarkersTuiPlugin() override;
-  [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"markers", "마커 · 구역"}; }
+  [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"markers", srf_viz::tr("Markers · zones")}; }
   void install(srf_viz::tui::App& app) override;
 
  private:

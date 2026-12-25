@@ -50,7 +50,7 @@ sequenceDiagram
 |---|---|---|---|---|
 | 입력 (요청하는 동안만) | 요청의 `map_topic` (기본 `map`) | `nav_msgs/OccupancyGrid` | `QOS_LATCHED` | 저장할 지도 |
 | 입력 | `map_surface_topic` 의 값 (기본 `map_surface`) | `sensor_msgs/PointCloud2` | `QOS_SENSOR_DATA` | 저장할 3D 지도 |
-| 출력 (`splats_save_service` 를 줄 때만) | `diagnostics` | `diagnostic_msgs/DiagnosticArray` | `QOS_DEFAULT` | 1 초마다 `NODE: 스플랫 저장`: level 0 = 저장했거나 아직 저장한 것이 없음, 1 = 쓰는 중, 또는 없는 까닭 |
+| 출력 (`splats_save_service` 를 줄 때만) | `diagnostics` | `diagnostic_msgs/DiagnosticArray` | `QOS_DEFAULT` | 1 초마다 `NODE: save splats`: level 0 = 저장했거나 아직 저장한 것이 없음, 1 = 쓰는 중, 또는 없는 까닭 |
 
 ### 서비스
 

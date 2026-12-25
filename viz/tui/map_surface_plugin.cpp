@@ -3,6 +3,7 @@
 #include <memory>
 #include <utility>
 
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/tui/app.hpp"
 #include "srf_viz/tui/menus/go_menu.hpp"
 #include "tui/map_surface_page.hpp"
@@ -13,7 +14,7 @@ MapSurfaceTuiPlugin::MapSurfaceTuiPlugin(Map3dTopics topics, std::string menu_ke
 
 void MapSurfaceTuiPlugin::install(srf_viz::tui::App& app) {
   app.navigator().route("map_surface", [&app, topics = topics_](const srf_viz::core::Params&) { return std::make_unique<MapSurfacePage>(app, topics); });
-  app.window().main_menu().add<srf_viz::tui::GoMenu>(menu_key_, "3D 지도", app.window(), [&app] { return app.navigator().make("map_surface"); });
+  app.window().main_menu().add<srf_viz::tui::GoMenu>(menu_key_, srf_viz::tr("3D map"), app.window(), [&app] { return app.navigator().make("map_surface"); });
 }
 
 }  // namespace srf_map::viz

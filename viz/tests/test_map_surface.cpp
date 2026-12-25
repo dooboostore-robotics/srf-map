@@ -34,8 +34,8 @@ SRF_TEST(map_surface_screen_shows_and_changes_the_holes_to_fill) {
   app.install(std::make_unique<srf_map::viz::MapSurfaceTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 120, 30);
   drive.press("3");
-  CHECK(shows_soon(drive, "면을 만드는 노드가 없다"));
-  CHECK(!drive.shows("구멍 채우기"));
+  CHECK(shows_soon(drive, "No node builds faces"));
+  CHECK(!drive.shows("Fill holes"));
 
   srf_engine::Node node(context, "point_cloud_reconstruction", {{"node_diagnostics_period", 0.0}});
   auto fill = node.declare_parameter<std::string>("fill_holes", std::string("0.3"), [](const std::string& value) {
@@ -43,27 +43,27 @@ SRF_TEST(map_surface_screen_shows_and_changes_the_holes_to_fill) {
     return true;
   });
   node.declare_parameter<std::string>("fill_holes_initial", std::string("0.3"));
-  CHECK(shows_soon(drive, "구멍 채우기   0.3 m 까지"));
-  CHECK(drive.shows("설정 파일 값  0.3 m 까지"));  // 늦게 붙은 노드 · 그 노드의 지름
+  CHECK(shows_soon(drive, "Fill holes            up to 0.3 m"));
+  CHECK(drive.shows("In the settings file  up to 0.3 m"));  // 늦게 붙은 노드 · 그 노드의 지름
   drive.press("h").press("up").press("enter");
-  CHECK(shows_soon(drive, "구멍 채우기   없음"));
+  CHECK(shows_soon(drive, "Fill holes            None"));
   CHECK(fill.value() == "none");
   drive.press("h").press("down").press("down").press("enter");
   CHECK(shows_soon(drive, "too big"));
-  CHECK(fill.value() == "none" && drive.shows("구멍 채우기   없음"));
+  CHECK(fill.value() == "none" && drive.shows("Fill holes            None"));
   drive.press("h").press("down").press("enter");  // 작은 구멍만 → 지름을 묻는다 (처음 글 = 설정 파일 값)
-  CHECK(shows_soon(drive, "지름 (m)"));
+  CHECK(shows_soon(drive, "Diameter (m)"));
   drive.type("0.39").press("enter");
-  CHECK(shows_soon(drive, "구멍 채우기   0.39 m 까지"));
+  CHECK(shows_soon(drive, "Fill holes            up to 0.39 m"));
   CHECK(fill.value() == "0.39");
 
   // 스플랫 노드의 칸은 따로다
-  CHECK(!drive.shows("스플랫 구멍"));
+  CHECK(!drive.shows("Fill holes of the splats"));
   srf_engine::Node splats(context, "gaussian_splatting", {{"node_diagnostics_period", 0.0}});
   auto splat_fill = splats.declare_parameter<std::string>("fill_holes", std::string("full"));
-  CHECK(shows_soon(drive, "스플랫 구멍 채우기  전부"));
+  CHECK(shows_soon(drive, "Fill holes of the splats  All of it"));
   drive.press("g").press("up").press("up").press("enter");
-  CHECK(shows_soon(drive, "스플랫 구멍 채우기  없음"));
+  CHECK(shows_soon(drive, "Fill holes of the splats  None"));
   CHECK(splat_fill.value() == "none" && fill.value() == "0.39");
 }
 
@@ -80,26 +80,26 @@ SRF_TEST(map_surface_screen_shows_how_far_the_splats_are) {
     array.status.push_back({level, name, message, "", {{"steps", "3500"}, {"steps_total", "10000"}, {"remaining_s", "240"}}});
     node.publish(srf_engine::DIAGNOSTICS_TOPIC_NAME, array);
   };
-  tell("gaussian_splatting: 스플랫", "만드는 중 35 % · 약 4 분");
-  tell("camera: 스플랫", "다른 노드");  // 노드마다 배열을 따로 낸다
-  CHECK(shows_soon(drive, "만드는 중 35 % · 약 4 분"));
+  tell("gaussian_splatting: splats", "building: 35 % · ~4 min");
+  tell("camera: splats", "다른 노드");  // 노드마다 배열을 따로 낸다
+  CHECK(shows_soon(drive, "building: 35 % · ~4 min"));
   CHECK(!drive.shows("다른 노드"));
-  tell("gaussian_splatting: 스플랫", "사진을 기다린다");  // 만드는 중일 때만: 불러온 스플랫이 안 온 것처럼 읽히지 않게
-  for (int i = 0; i < 100 && drive.shows("만드는 중"); ++i) std::this_thread::sleep_for(10ms), drive.draw();
-  CHECK(!drive.shows("만드는 중") && !drive.shows("사진을 기다린다"));
-  tell("gaussian_splatting: 스플랫", "멈췄다 — 까닭", 2);  // 탈이 났으면 보인다
-  CHECK(shows_soon(drive, "멈췄다 — 까닭"));
-  tell("point_cloud_reconstruction: 3D 지도", "cpu 로 바뀌었다 — 까닭", 1);
-  tell("other: 3D 지도", "다른 노드의 탈", 1);
-  CHECK(shows_soon(drive, "cpu 로 바뀌었다 — 까닭"));
+  tell("gaussian_splatting: splats", "waiting for photos");  // 만드는 중일 때만: 불러온 스플랫이 안 온 것처럼 읽히지 않게
+  for (int i = 0; i < 100 && drive.shows("building: "); ++i) std::this_thread::sleep_for(10ms), drive.draw();
+  CHECK(!drive.shows("building: ") && !drive.shows("waiting for photos"));
+  tell("gaussian_splatting: splats", "stopped: 까닭", 2);  // 탈이 났으면 보인다
+  CHECK(shows_soon(drive, "stopped: 까닭"));
+  tell("point_cloud_reconstruction: 3D map", "now on the cpu: 까닭", 1);
+  tell("other: 3D map", "다른 노드의 탈", 1);
+  CHECK(shows_soon(drive, "now on the cpu: 까닭"));
   CHECK(!drive.shows("다른 노드의 탈"));
-  tell("point_cloud_reconstruction: 3D 지도", "ok");
-  for (int i = 0; i < 100 && drive.shows("cpu 로 바뀌었다"); ++i) std::this_thread::sleep_for(10ms), drive.draw();
-  CHECK(!drive.shows("cpu 로 바뀌었다"));
-  tell("gaussian_splatting: 스플랫", "만드는 중 36 % · 약 4 분");
-  CHECK(shows_soon(drive, "만드는 중 36 %"));
-  for (int i = 0; i < 500 && drive.shows("만드는 중"); ++i) std::this_thread::sleep_for(10ms), drive.draw();
-  CHECK(!drive.shows("만드는 중"));
+  tell("point_cloud_reconstruction: 3D map", "ok");
+  for (int i = 0; i < 100 && drive.shows("now on the cpu"); ++i) std::this_thread::sleep_for(10ms), drive.draw();
+  CHECK(!drive.shows("now on the cpu"));
+  tell("gaussian_splatting: splats", "building: 36 % · ~4 min");
+  CHECK(shows_soon(drive, "building: 36 %"));
+  for (int i = 0; i < 500 && drive.shows("building: "); ++i) std::this_thread::sleep_for(10ms), drive.draw();
+  CHECK(!drive.shows("building: "));
 }
 
 SRF_TEST(map_surface_screen_sends_what_was_picked_when_the_node_comes_back) {
@@ -111,11 +111,11 @@ SRF_TEST(map_surface_screen_sends_what_was_picked_when_the_node_comes_back) {
   auto node = std::make_unique<srf_engine::Node>(context, "point_cloud_reconstruction");
   node->declare_parameter<std::string>("fill_holes", std::string("full"));
   drive.press("3");
-  CHECK(shows_soon(drive, "구멍 채우기  전부"));
+  CHECK(shows_soon(drive, "Fill holes  All of it"));
   drive.press("h").press("up").press("up").press("enter");
-  CHECK(shows_soon(drive, "구멍 채우기  없음"));
+  CHECK(shows_soon(drive, "Fill holes  None"));
   node.reset();
-  CHECK(shows_soon(drive, "면을 만드는 노드가 없다"));
+  CHECK(shows_soon(drive, "No node builds faces"));
   // 다시 뜬 노드: 한 Context 는 같은 이름의 노드를 두 번 못 만들어 그 두 서비스를 다른 노드가 낸다
   std::mutex mutex;
   std::string fill = "full";

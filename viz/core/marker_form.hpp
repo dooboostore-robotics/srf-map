@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "srf_engine/msgs.hpp"
+#include "srf_engine/util/i18n.hpp"
 
 namespace srf_map::viz {
 
@@ -76,7 +77,7 @@ inline std::optional<srf_engine::msgs::MapMarkers> make_upsert(const MarkerForm&
       else if (key == "min_z") min_z = std::stod(value);
       else if (key == "max_z") max_z = std::stod(value);
     } catch (const std::exception&) {
-      error = key + " 값이 숫자가 아니다: " + value;
+      error = srf_engine::i18n::text("%s is not a number: %s", key.c_str(), value.c_str());
       return std::nullopt;
     }
   }
@@ -98,13 +99,13 @@ inline std::optional<srf_engine::msgs::MapMarkers> make_upsert(const MarkerForm&
     for (std::string token; in >> token;) {
       const auto xy = detail::parse_xy(token);
       if (!xy) {
-        error = "점은 x,y 를 공백으로 나눠 적는다: " + token;
+        error = srf_engine::i18n::text("Write points as x,y with a space between them: %s", token.c_str());
         return std::nullopt;
       }
       zone.polygon.push_back({xy->first, xy->second, 0.0});
     }
     if (zone.polygon.size() < 3) {
-      error = "다각형은 점 3개 이상";
+      error = srf_engine::i18n::tr("A polygon needs at least 3 points");
       return std::nullopt;
     }
     zone.name = name.empty() ? auto_name(kind.empty() ? "zone" : kind) : name;
@@ -118,7 +119,7 @@ inline std::optional<srf_engine::msgs::MapMarkers> make_upsert(const MarkerForm&
   }
   const auto xy = detail::parse_xy(form.position);
   if (!xy) {
-    error = "위치는 x,y (예: 1.5,-2)";
+    error = srf_engine::i18n::tr("Write the position as x,y (e.g. 1.5,-2)");
     return std::nullopt;
   }
   const double sx = size.size() > 0 ? size[0] : 0, sy = size.size() > 1 ? size[1] : 0, sz = size.size() > 2 ? size[2] : 0;
@@ -134,7 +135,7 @@ inline std::optional<srf_engine::msgs::MapMarkers> make_upsert(const MarkerForm&
     return out;
   }
   if (form.shape != "box" && form.shape != "sphere") {
-    error = "알 수 없는 도구: " + form.shape;
+    error = srf_engine::i18n::text("unknown tool: %s", form.shape.c_str());
     return std::nullopt;
   }
   MapZone zone;

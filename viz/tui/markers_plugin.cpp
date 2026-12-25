@@ -4,6 +4,7 @@
 
 #include "core/marker_catalog.hpp"
 #include "tui/markers_page.hpp"
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/tui/app.hpp"
 #include "srf_viz/tui/menus/go_menu.hpp"
 
@@ -17,10 +18,10 @@ MarkersTuiPlugin::~MarkersTuiPlugin() = default;
 void MarkersTuiPlugin::install(srf_viz::tui::App& app) {
   catalog_ = std::make_unique<MarkerCatalog>(app.store());
   const MarkerCatalog& catalog = *catalog_;
-  app.map().add_layer<core::PolygonLayer>("zones", "구역", [&catalog] { return catalog.areas(); });
-  app.map().add_layer<core::PoseListLayer>("markers", "마커", [&catalog] { return catalog.points(); }, core::palette::kMarker);
+  app.map().add_layer<core::PolygonLayer>("zones", srf_viz::tr("Zones"), [&catalog] { return catalog.areas(); });
+  app.map().add_layer<core::PoseListLayer>("markers", srf_viz::tr("Markers"), [&catalog] { return catalog.points(); }, core::palette::kMarker);
   app.navigator().route("markers", [&app, &catalog](const core::Params&) { return std::make_unique<MarkersPage>(catalog, app.map()); });
-  app.window().main_menu().add<srf_viz::tui::GoMenu>(menu_key_, "마커 · 구역", app.window(), [&app] { return app.navigator().make("markers"); });
+  app.window().main_menu().add<srf_viz::tui::GoMenu>(menu_key_, srf_viz::tr("Markers · zones"), app.window(), [&app] { return app.navigator().make("markers"); });
 }
 
 }  // namespace srf_map::viz

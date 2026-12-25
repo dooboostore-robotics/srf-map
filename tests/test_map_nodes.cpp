@@ -579,7 +579,7 @@ SRF_TEST(map_saver_asks_for_the_splats) {
   srf_engine::msgs::DiagnosticStatus status;
   world.subscribe<srf_engine::msgs::DiagnosticArray>(srf_engine::DIAGNOSTICS_TOPIC_NAME, [&](const srf_engine::msgs::DiagnosticArray& m) {
     std::lock_guard<std::mutex> lock(mutex);
-    for (const auto& s : m.status) if (s.name == "map_saver: 스플랫 저장") status = s;
+    for (const auto& s : m.status) if (s.name == "map_saver: save splats") status = s;
   });
   const auto told = [&](std::uint8_t level, const std::string& text) {
     for (int i = 0; i < 300; ++i) {
@@ -613,7 +613,7 @@ SRF_TEST(map_saver_asks_for_the_splats) {
     std::this_thread::sleep_for(std::chrono::milliseconds(700));
     CHECK(calls == 0 && told(1, "적는 중"));
     add_faces();
-    CHECK(becomes(5) && faces && told(0, "저장했다"));
+    CHECK(becomes(5) && faces && told(0, "saved"));
     // 기다리는 사이 같은 이름으로 다시 저장하면 앞의 것은 부르지 않는다. 앞 지도의 스플랫은 치운다
     CHECK(saver.save(request).result && !fs::exists(splats) && fs::exists(room / "splats.ply.bak"));
     count = 6;
@@ -659,7 +659,7 @@ SRF_TEST(map_saver_asks_for_the_splats) {
     srf_engine::Node map(here, "world");
     std::atomic<bool> saved{false};
     map.subscribe<srf_engine::msgs::DiagnosticArray>(srf_engine::DIAGNOSTICS_TOPIC_NAME, [&](const srf_engine::msgs::DiagnosticArray& m) {
-      for (const auto& s : m.status) if (s.name == "map_saver: 스플랫 저장" && s.message == "저장했다") saved = true;
+      for (const auto& s : m.status) if (s.name == "map_saver: save splats" && s.message == "saved") saved = true;
     });
     map.publish("map", make_grid(20, 10), srf_engine::QOS_LATCHED);
     srf_map::MapSaverNode saver(here, "map_saver", {{"maps_directory", directory.string()}, {"splats_save_service", "far/save"}, {"splats_save_wait", 0.0}});

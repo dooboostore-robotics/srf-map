@@ -1,3 +1,4 @@
+import { tr } from '../i18n.js';
 import { init as initSurface } from './map_surface.js';  // 3D 지도 (map_surface) 도 Map 플러그인이 같이 그린다
 // 지도 표시 (srf-map): map 토픽 (nav_msgs/OccupancyGrid) — 2D 는 이미지 (벽 어두움 · 빈 곳 밝음 · 모름 투명), 3D 는 점.
 // slam_status 가 오는데 mapping · localization 이 아니면 (idle) 래치된 옛 지도를 숨긴다. Fit 은 지도 전체를 맞춘다.
@@ -167,7 +168,7 @@ function initMapPicker() {
   const box = document.createElement('div');
   const title = document.createElement('div');
   title.className = 'view-map-title';
-  title.textContent = '바닥 지도 — 하나 (체크한 로봇들이 그 위에)';
+  title.textContent = tr('Floor map: one for all checked robots');
   const select = document.createElement('select');
   const note = document.createElement('div');
   note.className = 'view-map-note';
@@ -198,10 +199,10 @@ function initMapPicker() {
     const sig = JSON.stringify([robots.map(label), [...groups.entries()].map(([k, g]) => [k, g.robots]), pick]);
     if (sig === signature) return apply();
     signature = sig;
-    select.replaceChildren(new Option('로봇마다 자기 지도 (겹쳐 그린다)', 'own'));
+    select.replaceChildren(new Option(tr('Each robot\'s own map (drawn over each other)'), 'own'));
     if (common.length) {
       const group = document.createElement('optgroup');
-      group.label = '공통 — 같은 지도 (origin · id 같음)';
+      group.label = tr('Common: the same map (same origin · id)');
       for (const [key, g] of common) {
         const value = 'map:' + key;
         next.set(value, { kind: 'map', ids: g.ids, robots: g.robots });
@@ -213,7 +214,7 @@ function initMapPicker() {
       const group = document.createElement('optgroup');
       group.label = label(origin);
       next.set('live:' + origin, { kind: 'live', origin, robots: [{ origin }] });
-      group.append(new Option(`${label(origin)}-지금 지도 (live)`, 'live:' + origin));
+      group.append(new Option(tr('%s: current map (live)', label(origin)), 'live:' + origin));
       for (const [key, g] of groups) {
         if (commonKeys.has(key)) continue;  // 공통으로 위에 묶였다
         const mine = g.robots.find((r) => r.origin === origin);
@@ -249,24 +250,24 @@ function initMapPicker() {
   let fetched = null, fetching = '';  // { key, grid }
   function apply() {
     const choice = choices.get(select.value) || { kind: 'own' };
-    if (choice.kind === 'own') { host.setMapSource(undefined); note.className = 'view-map-note'; note.textContent = '로봇마다 자기 지도를 그린다 — 지도 좌표가 다르면 어긋나 겹친다'; return; }
-    if (choice.kind === 'live') { host.setMapSource(choice.origin); note.className = 'view-map-note'; note.textContent = `${label(choice.origin)} 이 지금 쓰는 지도 (${loaded.get(choice.origin) || 'SLAM 중'})`; return; }
+    if (choice.kind === 'own') { host.setMapSource(undefined); note.className = 'view-map-note'; note.textContent = tr('Draws each robot\'s own map. They do not line up if their map coordinates differ'); return; }
+    if (choice.kind === 'live') { host.setMapSource(choice.origin); note.className = 'view-map-note'; note.textContent = tr('The map %s uses now (%s)', label(choice.origin), loaded.get(choice.origin) || tr('SLAM running')); return; }
     const using = choice.robots.filter((r) => loaded.get(r.origin) === r.name);
     const common = new Set(choice.robots.map((r) => r.origin)).size > 1;
     note.className = common ? 'view-map-note common' : 'view-map-note';
     if (using.length) {
       host.setMapSource(using[0].origin);
-      note.textContent = `${common ? '공통 지도 · ' : ''}지금 이 지도를 쓰는 로봇: ${using.map((r) => label(r.origin)).join(', ')} — 그 로봇의 지도를 그린다`;
+      note.textContent = (common ? `${tr('Common map')} · ` : '') + tr('Robots using this map: %s. Drawn as they see it', using.map((r) => label(r.origin)).join(', '));
       return;
     }
     const key = choice.ids?.id || `${choice.robots[0].origin}\t${choice.robots[0].name}`;
     host.setMapSource('static');
-    if (fetched?.key === key) { note.textContent = `${common ? '공통 지도 · ' : ''}아무 로봇도 이 지도를 쓰지 않는다 — 저장된 지도를 받아 와 그린다`; return; }
+    if (fetched?.key === key) { note.textContent = (common ? `${tr('Common map')} · ` : '') + tr('No robot uses this map. The saved map is drawn'); return; }
     if (fetching === key) return;
     fetching = key;
-    note.textContent = '저장된 지도를 받아 오는 중 ...';
+    note.textContent = tr('Getting the saved map…');
     fetchMap(choice.robots[0]).then((grid) => { fetched = { key, grid }; fetching = ''; apply(); })
-      .catch((error) => { fetching = ''; note.textContent = `지도를 받아 오지 못했다: ${error.message}`; });
+      .catch((error) => { fetching = ''; note.textContent = tr('Cannot get the map: %s', error.message); });
   }
   setInterval(render, 1500);
 
@@ -285,7 +286,7 @@ function initMapPicker() {
     const choice = choices.get(select.value) || { kind: 'own' };
     // 바닥 지도와 같은가: base = 바닥이 이 로봇의 지도, same = 같은 지도 (origin · id), other = 다른 지도 (좌표가 어긋날 수 있다)
     const tone = choice.kind === 'own' ? '' : select.value === value ? (choice.kind === 'live' ? 'base' : 'same') : 'other';
-    const note = (name ? `${name}${mapIds?.id ? ` · ${short(mapIds.origin)}/${short(mapIds.id)}` : ''}` : 'SLAM 중 (live)') + (tone === 'other' ? ' · 다른 지도' : '');
+    const note = (name ? `${name}${mapIds?.id ? ` · ${short(mapIds.origin)}/${short(mapIds.id)}` : ''}` : `${tr('SLAM running')} (live)`) + (tone === 'other' ? ` · ${tr('another map')}` : '');
     return { note, tone };
   });
 
@@ -294,7 +295,7 @@ function initMapPicker() {
     let bytes = null, yaml = '', offset = 0;
     for (;;) {
       const part = await host.rpc('map/image', { name, offset }, 15000, origin);
-      if (!part.ok) throw new Error(part.message || '없다');
+      if (!part.ok) throw new Error(part.message || tr('not there'));
       if (part.yaml) yaml = part.yaml;
       if (!bytes) bytes = new Uint8Array(part.total);
       const chunk = Uint8Array.from(atob(part.pgm || ''), (c) => c.charCodeAt(0));
@@ -316,7 +317,7 @@ function initMapPicker() {
       while (at < bytes.length && !/\s/.test(String.fromCharCode(bytes[at]))) text += String.fromCharCode(bytes[at++]);
       return text;
     };
-    if (token() !== 'P5') throw new Error('map.pgm 이 P5 가 아니다');
+    if (token() !== 'P5') throw new Error(tr('map.pgm is not P5'));
     const width = Number(token()), height = Number(token());
     token();
     at += 1;

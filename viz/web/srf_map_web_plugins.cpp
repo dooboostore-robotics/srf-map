@@ -11,6 +11,7 @@
 #include "srf_engine/net/net_protocol.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/util/json.hpp"
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/web/web_rpc.hpp"
 
 namespace srf_map::viz {
@@ -34,7 +35,7 @@ void MapWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   });
 }
 
-MarkersWebPlugin::MarkersWebPlugin() : VizWebPlugin({"markers", "지도 마커 · 구역", "/plugins/markers.js"}) {}
+MarkersWebPlugin::MarkersWebPlugin() : VizWebPlugin({"markers", srf_viz::i18n::tr_later("Map markers · zones"), "/plugins/markers.js"}) {}
 
 void MarkersWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_www(SRF_MAP_VIZ_WEB_WWW);

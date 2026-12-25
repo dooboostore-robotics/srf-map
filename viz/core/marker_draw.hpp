@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "srf_engine/util/i18n.hpp"
 #include "marker_form.hpp"
 
 namespace srf_map::viz {
@@ -78,10 +79,9 @@ inline std::string marker_label(const srf_engine::msgs::MapMarker& m) {
     out += text;
   }
   if (pose == "lying") {
-    std::snprintf(text, sizeof text, " 누움 %ld°", std::lround(std::fmod(yaw_of(m.pose.orientation) * 180 / M_PI + 360, 180)));
-    out += text;
+    out += " " + srf_engine::i18n::text("lying %ld°", std::lround(std::fmod(yaw_of(m.pose.orientation) * 180 / M_PI + 360, 180)));
   } else if (pose == "standing") {
-    out += " 섬";
+    out += std::string(" ") + srf_engine::i18n::tr("standing");
   }
   return out;
 }

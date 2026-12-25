@@ -27,6 +27,7 @@
 #include "core/marker_draw.hpp"
 #include "core/marker_form.hpp"
 #include "srf_engine/qos.hpp"
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/qt/map_view.hpp"
 #include "srf_viz/qt/scene_view.hpp"
 #include "srf_viz/qt/viz_model.hpp"
@@ -223,7 +224,7 @@ struct MarkersPlugin::State {
   msgs::MapMarkers shown;  // 목록에 보이는 것 (화면 스레드만)
 };
 
-MarkersPlugin::MarkersPlugin() : VizPlugin({"markers", "Map markers / zones", "1.0", {"map_markers"}}) {}
+MarkersPlugin::MarkersPlugin() : VizPlugin({"markers", srf_viz::i18n::tr_later("Map markers · zones"), "1.0", {"map_markers"}}) {}
 MarkersPlugin::~MarkersPlugin() { shutdown(); }
 
 void MarkersPlugin::initialize(VizHost& host) {
@@ -241,13 +242,13 @@ void MarkersPlugin::initialize(VizHost& host) {
       },
       srf_engine::QOS_LATCHED);
 
-  dock_ = new QDockWidget("Map markers / zones", &host.window());
+  dock_ = new QDockWidget(srf_viz::i18n::tr_later("Map markers · zones"), &host.window());
   dock_->setObjectName("markersDock");
   auto* panel = new QWidget(dock_);
   auto* box = new QVBoxLayout(panel);
   for (const auto& key : QSettings("srf", "viz").value("markers/hidden").toStringList()) hidden_.insert(key);
   all_ = new QCheckBox(panel);
-  all_->setToolTip("전체 켜기/끄기");
+  all_->setToolTip(QObject::tr("Show or hide all"));
   box->addWidget(all_);
   connect(all_, &QCheckBox::clicked, this, [this] {  // 일부만 켜져 있으면 모두 켠다 (web 과 같다)
     bool on = false;
@@ -268,46 +269,46 @@ void MarkersPlugin::initialize(VizHost& host) {
 
   auto* form = new QFormLayout();
   shape_ = new QComboBox(panel);
-  shape_->addItem("마커", "marker");
-  shape_->addItem("구역: 다각형", "polygon");
-  shape_->addItem("구역: 상자", "box");
-  shape_->addItem("구역: 구", "sphere");
+  shape_->addItem(QObject::tr("Marker"), "marker");
+  shape_->addItem(QObject::tr("Zone: polygon"), "polygon");
+  shape_->addItem(QObject::tr("Zone: box"), "box");
+  shape_->addItem(QObject::tr("Zone: sphere"), "sphere");
   name_ = new QLineEdit(panel);
-  name_->setPlaceholderText("같은 이름이면 고친다, 비우면 자동");
+  name_->setPlaceholderText(QObject::tr("same name: changed, empty: automatic"));
   kind_ = new QLineEdit(panel);
-  kind_->setPlaceholderText("구역: keepout | speed | info, 마커: pick | drop | home …");
+  kind_->setPlaceholderText(QObject::tr("zone: keepout | speed | info, marker: pick | drop | home …"));
   position_ = new QLineEdit(panel);
-  position_->setPlaceholderText("x,y — 마커 · 상자 · 구의 중심");
+  position_->setPlaceholderText(QObject::tr("x,y: center of the marker · box · sphere"));
   points_ = new QLineEdit(panel);
-  points_->setPlaceholderText("다각형 점: x,y x,y x,y");
+  points_->setPlaceholderText(QObject::tr("points of the polygon: x,y x,y x,y"));
   geometry_ = new QLineEdit(panel);
-  geometry_->setPlaceholderText("z=0.1; yaw=90; size=0.3,0.3,0.2 (구: 반지름); min_z=0; max_z=2");
+  geometry_->setPlaceholderText(QObject::tr("z=0.1; yaw=90; size=0.3,0.3,0.2 (sphere: radius); min_z=0; max_z=2"));
   props_ = new QLineEdit(panel);
-  props_->setPlaceholderText("정보 — speed_limit=0.15; category=can");
+  props_->setPlaceholderText("speed_limit=0.15; category=can");
   connect(shape_, &QComboBox::currentIndexChanged, this, [this] {  // 도구를 바꾸면 찍던 점을 버린다
     draft_.clear();
     host_->map_view().update();
-    if (picking_) status_->setText("지도를 클릭하세요");
+    if (picking_) status_->setText(QObject::tr("Click the map"));
   });
-  form->addRow("도구", shape_);
-  form->addRow("이름", name_);
-  form->addRow("kind", kind_);
-  form->addRow("위치", position_);
-  form->addRow("점들", points_);
-  form->addRow("높이·크기", geometry_);
-  form->addRow("정보", props_);
+  form->addRow(QObject::tr("Tool"), shape_);
+  form->addRow(QObject::tr("Name"), name_);
+  form->addRow(QObject::tr("kind"), kind_);
+  form->addRow(QObject::tr("Position"), position_);
+  form->addRow(QObject::tr("Points"), points_);
+  form->addRow(QObject::tr("Height · size"), geometry_);
+  form->addRow(QObject::tr("Properties"), props_);
   box->addLayout(form);
 
   auto* buttons = new QHBoxLayout();
-  auto* apply = new QPushButton("만들기 / 고치기", panel);
-  auto* remove = new QPushButton("선택 삭제", panel);
-  auto* save = new QPushButton("지도에 저장", panel);
-  pick_ = new QPushButton("지도 클릭으로 찍기", panel);
+  auto* apply = new QPushButton(QObject::tr("Create / change"), panel);
+  auto* remove = new QPushButton(QObject::tr("Delete selected"), panel);
+  auto* save = new QPushButton(QObject::tr("Save to the map"), panel);
+  pick_ = new QPushButton(QObject::tr("Pick on the map"), panel);
   pick_->setCheckable(true);
-  pick_->setToolTip("2D 지도 · 3D 바닥을 클릭해 마커 · 구역 점을 찍는다 (Esc = 그만)");
+  pick_->setToolTip(QObject::tr("Click the 2D map or the 3D floor to set the points of markers and zones (Esc: stop)"));
   box->addWidget(pick_);
   connect(pick_, &QPushButton::clicked, this, [this](bool on) {
-    if (on) start_pick(); else stop_pick("찍기 그만");
+    if (on) start_pick(); else stop_pick(QObject::tr("stopped picking"));
   });
   buttons->addWidget(apply);
   buttons->addWidget(remove);
@@ -318,9 +319,9 @@ void MarkersPlugin::initialize(VizHost& host) {
   connect(save, &QPushButton::clicked, this, [this] {
     try {
       const auto r = host_->model().node().call_service<msgs::String, msgs::Bool>("map_marker/save", msgs::String{""});  // 빈 경로 = 지금 지도의 markers.yaml
-      status_->setText(r.data ? "저장됨 (지금 지도의 markers.yaml)" : "저장 실패 — 지도를 먼저 불러오세요");
+      status_->setText(r.data ? QObject::tr("saved (markers.yaml of the current map)") : QObject::tr("Not saved. Load a map first"));
     } catch (const std::exception& e) {
-      status_->setText(QString("저장 실패: %1").arg(e.what()));
+      status_->setText(QObject::tr("not saved: %1").arg(QString::fromStdString(srf_engine::i18n::local_message(e))));
     }
   });
   status_ = new QLabel("", panel);
@@ -369,20 +370,20 @@ void MarkersPlugin::refresh() {
   const QSignalBlocker block(list_);
   list_->clear();
   const auto line = [](const std::string& name, const std::string& kind, const std::string& what, bool persistent, const std::string& props) {
-    return QString::fromStdString(what + " " + name + "  ·  " + kind + (persistent ? "" : "  (일시)") + (props.empty() ? "" : "  " + props));
+    return QString::fromStdString(what + " " + name + "  ·  " + kind + (persistent ? "" : std::string("  ") + srf_viz::tr("(temporary)")) + (props.empty() ? "" : "  " + props));
   };
   const auto add = [this](const QString& text, const QString& key, const std::array<int, 3>& rgb) {
     auto* item = new QListWidgetItem(text, list_);
     item->setData(Qt::UserRole, key);
     item->setForeground(QColor(rgb[0], rgb[1], rgb[2]));
-    item->setToolTip("체크 = 지도에 표시");
+    item->setToolTip(QObject::tr("Checked: shown on the map"));
     item->setCheckState(hidden_.contains(key) ? Qt::Unchecked : Qt::Checked);
   };
   for (const auto& z : state_->shown.zones)
     add(line(z.name, z.kind, z.shape, z.persistent, properties_text(z.properties)), zone_key(z.name), item_color(z.kind, z.properties));
   for (const auto& m : state_->shown.markers)
     add(line(m.name, m.kind, "●", m.persistent, properties_text(m.properties)), marker_key(m.name), item_color(m.kind, m.properties));
-  if (list_->count() == 0) status_->setText("마커·구역 없음");
+  if (list_->count() == 0) status_->setText(QObject::tr("No markers or zones"));
   list_->setCurrentRow(keep < list_->count() ? keep : -1);
   hidden_changed();
 }
@@ -403,7 +404,7 @@ void MarkersPlugin::hidden_changed() {
   QSettings("srf", "viz").setValue("markers/hidden", QStringList(hidden_.begin(), hidden_.end()));
   const int total = list_->count();
   all_->setCheckState(shown == total && total > 0 ? Qt::Checked : shown == 0 ? Qt::Unchecked : Qt::PartiallyChecked);
-  all_->setText(QString("체크 = 지도에 표시 %1/%2 (전체 켜기/끄기) · 줄 클릭 = 선택").arg(shown).arg(total));
+  all_->setText(QObject::tr("Shown on the map: %1/%2 (all on/off) · click a line to select it").arg(shown).arg(total));
   host_->map_view().update();
   host_->scene().update();
 }
@@ -423,14 +424,14 @@ void MarkersPlugin::start_pick() {
     if (!guard || round != guard->pick_round_) return;  // 다른 화면에서 이미 찍었거나 새로 건 pick 이 지난 것을 취소했다
     ++guard->pick_round_;
     if (!point) {
-      guard->stop_pick("찍기 그만");  // Esc
+      guard->stop_pick(QObject::tr("stopped picking"));  // Esc
       return;
     }
     guard->on_pick(*point);
   };
   host_->map_view().pick_point(take);
   host_->scene().pick_point(take);
-  if (draft_.empty()) status_->setText("지도를 클릭하세요");
+  if (draft_.empty()) status_->setText(QObject::tr("Click the map"));
 }
 
 void MarkersPlugin::stop_pick(const QString& status) {
@@ -456,10 +457,10 @@ void MarkersPlugin::on_pick(QPointF point) {
     QString points;
     for (const auto& p : draft_) points += (points.isEmpty() ? "" : " ") + xy(p.x(), p.y());
     points_->setText(points);
-    status_->setText(QString("점 %1개 — '만들기 / 고치기'로 끝내기").arg(draft_.size()));
+    status_->setText(QObject::tr("points: %1. Finish with 'Create / change'").arg(draft_.size()));
   } else if (draft_.empty()) {
     draft_.push_back(point);
-    status_->setText(shape == "box" ? "반대쪽 모서리 클릭" : "반지름 끝 클릭");
+    status_->setText(shape == "box" ? QObject::tr("Click the opposite corner") : QObject::tr("Click the edge of the radius"));
   } else {
     const QPointF a = draft_.front();
     draft_.clear();
@@ -528,20 +529,20 @@ bool MarkersPlugin::send_upsert() {
   std::string error;
   const auto request = make_upsert(form, used, error);
   if (!request) {
-    status_->setText(QString("입력 오류: %1").arg(QString::fromStdString(error)));
+    status_->setText(QObject::tr("wrong input: %1").arg(QString::fromStdString(error)));
     return false;
   }
   try {
     const auto r = host_->model().node().call_service<msgs::MapMarkers, msgs::Bool>("map_marker/upsert", *request);
     const std::string& name = request->markers.empty() ? request->zones[0].name : request->markers[0].name;
-    status_->setText(r.data ? QString("%1 반영").arg(QString::fromStdString(name)) : "실패");
+    status_->setText(r.data ? QObject::tr("%1: set").arg(QString::fromStdString(name)) : QObject::tr("failed"));
     if (r.data && request->markers.empty() && form.shape == "polygon") {  // 다각형 완료 — 찍던 점을 비운다
       draft_.clear();
       host_->map_view().update();
     }
     return r.data;
   } catch (const std::exception& e) {
-    status_->setText(QString("실패: %1").arg(e.what()));
+    status_->setText(QObject::tr("failed: %1").arg(QString::fromStdString(srf_engine::i18n::local_message(e))));
     return false;
   }
 }
@@ -549,15 +550,15 @@ bool MarkersPlugin::send_upsert() {
 void MarkersPlugin::remove_selected() {
   const QString name = name_->text().trimmed();
   if (list_->currentRow() < 0 || name.isEmpty()) {
-    status_->setText("목록에서 줄을 골라 삭제");
+    status_->setText(QObject::tr("Select a line in the list first"));
     return;
   }
-  if (QMessageBox::question(dock_, "삭제", QString("%1 를 지울까요?").arg(name)) != QMessageBox::Yes) return;
+  if (QMessageBox::question(dock_, QObject::tr("Delete"), QObject::tr("Delete %1?").arg(name)) != QMessageBox::Yes) return;
   try {
     const auto r = host_->model().node().call_service<msgs::String, msgs::Bool>("map_marker/remove", msgs::String{name.toStdString() + ","});
-    status_->setText(r.data ? QString("%1 삭제").arg(name) : "삭제 실패");
+    status_->setText(r.data ? QObject::tr("%1: deleted").arg(name) : QObject::tr("not deleted"));
   } catch (const std::exception& e) {
-    status_->setText(QString("삭제 실패: %1").arg(e.what()));
+    status_->setText(QObject::tr("not deleted: %1").arg(QString::fromStdString(srf_engine::i18n::local_message(e))));
   }
 }
 

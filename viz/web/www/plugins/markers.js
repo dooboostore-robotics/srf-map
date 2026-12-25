@@ -2,6 +2,7 @@
 //   마커: 이름 붙은 3D 자세 (높이 z, 방향 yaw, 크기)
 //   구역: 다각형 기둥(높이 범위), 상자(3D), 구 — kind "keepout"(못 들어감), "speed"(properties speed_limit m/s), "info"
 //   정보는 properties에 자유롭게 (예: category=can; capacity=5)
+import { tr } from '../i18n.js';
 import { button, buttonRow, element, input, parseFields, row, select, setLevel } from './util.js';
 
 const COLORS = {
@@ -54,7 +55,7 @@ function propertiesText(properties) {
 }
 
 export function init(host) {
-  const body = host.addPanel('지도 마커 · 구역');
+  const body = host.addPanel(tr('Map markers · zones'));
   let data = { markers: [], zones: [] };
   let draft = [];      // 그리는 중인 점들
   let selected = '';   // 선택한 이름
@@ -62,27 +63,27 @@ export function init(host) {
   const hidden = new Set(host.urlState.list('markersoff'));
   const saveHidden = () => host.urlState.setList('markersoff', hidden);
 
-  const toolRow = row(body, '도구');
+  const toolRow = row(body, tr('tool'));
   toolRow.textContent = '';
   const tool = select(toolRow, [
-    { value: 'view', label: '보기' },
-    { value: 'marker', label: '마커 찍기 (클릭)' },
-    { value: 'polygon', label: '구역: 다각형 (클릭… 완료)' },
-    { value: 'box', label: '구역: 상자 (두 모서리 클릭)' },
-    { value: 'sphere', label: '구역: 구 (중심 → 반지름 클릭)' },
+    { value: 'view', label: tr('View') },
+    { value: 'marker', label: tr('Marker (click)') },
+    { value: 'polygon', label: tr('Zone: polygon (click … finish)') },
+    { value: 'box', label: tr('Zone: box (click two corners)') },
+    { value: 'sphere', label: tr('Zone: sphere (click center → radius)') },
   ]);
-  const name = input(body, '이름 (같은 이름이면 고친다, 비우면 자동)');
-  const kind = input(body, 'kind — 구역: keepout | speed | info, 마커: pick | drop | home …');
-  const geometry = input(body, '높이·크기 — 예: z=0.1; yaw=90; size=0.3,0.3,0.2; min_z=0; max_z=2');
-  const props = input(body, '정보 (자유) — 예: speed_limit=0.15; category=can; capacity=5');
-  const status = row(body, '상태');
+  const name = input(body, tr('name (same name: changed, empty: automatic)'));
+  const kind = input(body, tr('kind (zone: keepout | speed | info, marker: pick | drop | home …)'));
+  const geometry = input(body, tr('height · size (e.g. z=0.1; yaw=90; size=0.3,0.3,0.2; min_z=0; max_z=2)'));
+  const props = input(body, tr('properties, free (e.g. speed_limit=0.15; category=can; capacity=5)'));
+  const status = row(body, tr('status'));
   const actions = buttonRow(body);
-  button(actions, '구역 완료', () => finishPolygon(), 'primary');
-  button(actions, '취소', () => { draft = []; setLevel(status, '취소'); });
-  button(actions, '선택 삭제', () => removeSelected(), 'danger');
-  button(actions, '지도에 저장', async () => {
+  button(actions, tr('Finish zone'), () => finishPolygon(), 'primary');
+  button(actions, tr('Cancel'), () => { draft = []; setLevel(status, tr('cancelled')); });
+  button(actions, tr('Delete selected'), () => removeSelected(), 'danger');
+  button(actions, tr('Save to the map'), async () => {
     const result = await host.rpc('markers/save', {}).catch((error) => ({ ok: false, error }));
-    setLevel(status, result.ok ? '저장됨 (지금 지도의 markers.yaml)' : '저장 실패 — 지도를 먼저 불러오세요', result.ok ? 'ok' : 'bad');
+    setLevel(status, result.ok ? tr('saved (markers.yaml of the current map)') : tr('Not saved. Load a map first'), result.ok ? 'ok' : 'bad');
   });
   const list = element('div', 'marker-list');
   body.append(list);
@@ -104,36 +105,36 @@ export function init(host) {
   };
   const send = async (payload, message) => {
     const result = await host.rpc('markers/upsert', payload).catch((error) => ({ ok: false, error }));
-    setLevel(status, result.ok ? message : `실패: ${result.error?.message || ''}`, result.ok ? 'ok' : 'bad');
+    setLevel(status, result.ok ? message : tr('failed: %s', result.error?.message || ''), result.ok ? 'ok' : 'bad');
   };
 
   function finishPolygon() {
     if (tool.value !== 'polygon' || draft.length < 3) {
-      setLevel(status, '다각형은 점 3개 이상 찍고 완료', 'warn');
+      setLevel(status, tr('A polygon needs at least 3 points'), 'warn');
       return;
     }
     const o = options();
     const zoneName = name.value.trim() || autoName(kind.value.trim() || 'zone');
     send({ zones: [{ name: zoneName, kind: kind.value.trim() || 'info', shape: 'polygon', polygon: draft,
-      min_z: o.min_z, max_z: o.max_z, properties: o.properties }] }, `구역 ${zoneName}`);
+      min_z: o.min_z, max_z: o.max_z, properties: o.properties }] }, tr('zone %s', zoneName));
     draft = [];
   }
 
   async function removeSelected() {
     if (!selected) {
-      setLevel(status, '목록에서 줄 이름을 클릭해 고른 뒤 삭제 (체크박스는 지도에 표시)', 'warn');
+      setLevel(status, tr('Click a name in the list first (the check box only shows it on the map)'), 'warn');
       return;
     }
-    if (!confirm(`${selected} 를 지울까요?`)) return;  // 체크박스(표시)와 헛갈려 엉뚱한 걸 지웠다
+    if (!confirm(tr('Delete %s?', selected))) return;  // 체크박스(표시)와 헛갈려 엉뚱한 걸 지웠다
     const result = await host.rpc('markers/remove', { names: [selected] }).catch(() => ({ ok: false }));
-    setLevel(status, result.ok ? `${selected} 삭제` : '삭제 실패', result.ok ? 'ok' : 'bad');
+    setLevel(status, result.ok ? tr('%s: deleted', selected) : tr('not deleted'), result.ok ? 'ok' : 'bad');
     selected = '';
   }
 
   tool.addEventListener('change', () => {
     draft = [];
     host.captureMapClick(tool.value === 'view' ? null : onClick);
-    setLevel(status, tool.value === 'view' ? '보기' : '지도를 클릭하세요');
+    setLevel(status, tool.value === 'view' ? tr('View') : tr('Click the map'));
   });
 
   function onClick(world) {
@@ -144,14 +145,14 @@ export function init(host) {
       const s = o.size;
       send({ markers: [{ name: markerName, kind: k || 'waypoint',
         pose: { position: { x: world.x, y: world.y, z: o.z }, orientation: quatOfYaw(o.yaw) },
-        scale: { x: s[0] || 0, y: s[1] || 0, z: s[2] || 0 }, properties: o.properties }] }, `마커 ${markerName}`);
+        scale: { x: s[0] || 0, y: s[1] || 0, z: s[2] || 0 }, properties: o.properties }] }, tr('marker %s', markerName));
     } else if (tool.value === 'polygon') {
       draft.push({ x: world.x, y: world.y });
-      setLevel(status, `점 ${draft.length}개 — '구역 완료'로 끝내기`);
+      setLevel(status, tr('points: %s. Finish with "Finish zone"', draft.length));
     } else if (tool.value === 'box' || tool.value === 'sphere') {
       draft.push({ x: world.x, y: world.y });
       if (draft.length < 2) {
-        setLevel(status, tool.value === 'box' ? '반대쪽 모서리 클릭' : '반지름 끝 클릭');
+        setLevel(status, tool.value === 'box' ? tr('Click the opposite corner') : tr('Click the edge of the radius'));
         return;
       }
       const [a, b] = draft;
@@ -163,7 +164,7 @@ export function init(host) {
             size: { x: Math.abs(b.x - a.x), y: Math.abs(b.y - a.y), z: height } }
         : { shape: 'sphere', pose: { position: { x: a.x, y: a.y, z: o.z }, orientation: quatOfYaw(0) },
             size: { x: Math.hypot(b.x - a.x, b.y - a.y), y: 0, z: 0 } };
-      send({ zones: [{ name: zoneName, kind: k || 'info', properties: o.properties, ...zone }] }, `구역 ${zoneName}`);
+      send({ zones: [{ name: zoneName, kind: k || 'info', properties: o.properties, ...zone }] }, tr('zone %s', zoneName));
     }
   }
 
@@ -192,13 +193,13 @@ export function init(host) {
       master.type = 'checkbox';
       master.checked = shown === all.length;
       master.indeterminate = shown > 0 && shown < all.length;
-      master.title = '전체 켜기/끄기';
+      master.title = tr('Show or hide all');
       master.addEventListener('change', () => {
         for (const key of all) (master.checked ? hidden.delete(key) : hidden.add(key));
         saveHidden();
         renderList();
       });
-      head.append(master, element('span', 'muted', `  체크 = 지도에 표시 ${shown}/${all.length} (전체 켜기/끄기) · 줄 클릭 = 선택`));
+      head.append(master, element('span', 'muted', `  ${tr('Shown on the map: %s/%s (all on/off) · click a line to select it', shown, all.length)}`));
       list.append(head);
     }
     const add = (item, isZone) => {
@@ -207,7 +208,7 @@ export function init(host) {
       const toggle = document.createElement('input');
       toggle.type = 'checkbox';
       toggle.checked = !hidden.has(key);
-      toggle.title = '지도에 표시';
+      toggle.title = tr('Show on the map');
       toggle.addEventListener('click', (event) => event.stopPropagation());  // 줄 선택과 구분
       toggle.addEventListener('change', () => {
         if (toggle.checked) hidden.delete(key); else hidden.add(key);
@@ -217,7 +218,7 @@ export function init(host) {
       line.append(toggle, document.createTextNode(' '));
       const badge = element('span', 'marker-badge', isZone ? item.shape : '●');
       badge.style.color = colorOf(item, 1);
-      const label = element('span', '', ` ${item.name}  ·  ${item.kind}${item.persistent ? '' : '  (일시)'}`);
+      const label = element('span', '', ` ${item.name}  ·  ${item.kind}${item.persistent ? '' : `  ${tr('(temporary)')}`}`);
       const extra = element('span', 'muted', propertiesText(item.properties) ? `  ${propertiesText(item.properties)}` : '');
       line.append(badge, label, extra);
       line.style.cursor = 'pointer';
@@ -226,7 +227,7 @@ export function init(host) {
     };
     data.zones.forEach((zone) => add(zone, true));
     data.markers.forEach((marker) => add(marker, false));
-    if (!data.zones.length && !data.markers.length) list.append(element('div', 'muted', '마커·구역 없음'));
+    if (!data.zones.length && !data.markers.length) list.append(element('div', 'muted', tr('No markers or zones')));
   }
 
   // 로봇마다 자기 마커 · 구역 (지도가 달라질 수 있다). 패널 (목록 · 편집) 은 보는 로봇 것, 2D · 3D 는 그리는 로봇 것
@@ -252,7 +253,7 @@ export function init(host) {
 
   host.addOverlay({
     key: 'map_zones', topics: ['map_markers'],
-    label: 'Map zones (구역)',
+    label: tr('Map zones'),
     draw2d(ctx, { worldToScreen, scale }) {
       for (const zone of drawData().zones) {
         if (hidden.has(`z:${zone.name}`)) continue;
@@ -350,7 +351,7 @@ export function init(host) {
   });
   host.addOverlay({
     key: 'map_markers', topics: ['map_markers'],
-    label: 'Map markers (마커)',
+    label: tr('Map markers'),
     draw2d(ctx, { worldToScreen, scale }) {
       for (const marker of drawData().markers) {
         if (hidden.has(`m:${marker.name}`)) continue;
@@ -390,7 +391,7 @@ export function init(host) {
         ctx.fillStyle = '#e8eef8';
         ctx.font = '12px system-ui';
         const z = marker.pose.position.z ? ` z${marker.pose.position.z.toFixed(2)}` : '';
-        const how = pose === 'lying' ? ` 누움 ${Math.round(((yaw * 180) / Math.PI + 360) % 180)}°` : pose === 'standing' ? ' 섬' : '';
+        const how = pose === 'lying' ? ` ${tr('lying %s°', Math.round(((yaw * 180) / Math.PI + 360) % 180))}` : pose === 'standing' ? ` ${tr('standing')}` : '';
         // 종류 (properties.class — 확인해 적은 것) · lock on (properties.locked) 도 라벨에
         const klass = marker.properties?.class ? ` ${marker.properties.class}` : '';
         const lock = marker.properties?.locked === 'yes' ? '🔒 ' : '';

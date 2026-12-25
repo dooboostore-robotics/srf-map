@@ -50,7 +50,7 @@ sequenceDiagram
 |---|---|---|---|---|
 | In (only during a request) | request's `map_topic` (default `map`) | `nav_msgs/OccupancyGrid` | `QOS_LATCHED` | Map to save |
 | In | value of `map_surface_topic` (default `map_surface`) | `sensor_msgs/PointCloud2` | `QOS_SENSOR_DATA` | 3D map to save |
-| Out (only with `splats_save_service`) | `diagnostics` | `diagnostic_msgs/DiagnosticArray` | `QOS_DEFAULT` | Every second, `NODE: 스플랫 저장` (saving the splats): level 0 = saved or nothing saved yet, 1 = being written, or the reason why there are none |
+| Out (only with `splats_save_service`) | `diagnostics` | `diagnostic_msgs/DiagnosticArray` | `QOS_DEFAULT` | Every second, `NODE: save splats`: level 0 = saved or nothing saved yet, 1 = being written, or the reason why there are none |
 
 ### Services
 

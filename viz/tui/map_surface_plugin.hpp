@@ -3,6 +3,7 @@
 #include <string>
 
 #include "core/map3d_topics.hpp"
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/tui/plugin.hpp"
 
 namespace srf_map::viz {
@@ -10,7 +11,7 @@ namespace srf_map::viz {
 class MapSurfaceTuiPlugin final : public srf_viz::tui::Plugin {
  public:
   explicit MapSurfaceTuiPlugin(Map3dTopics topics = {}, std::string menu_key = "3");
-  [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"map_surface", "3D 지도"}; }
+  [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"map_surface", srf_viz::tr("3D map")}; }
   void install(srf_viz::tui::App& app) override;
 
  private:

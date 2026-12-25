@@ -134,11 +134,11 @@ std::string MapSaverNode::save_splats(const std::filesystem::path& directory, st
 void MapSaverNode::publish_diagnostics() {
   if (!publishes(srf_engine::DIAGNOSTICS_TOPIC_NAME)) return;
   srf_engine::msgs::DiagnosticStatus status;
-  status.name = name() + ": 스플랫 저장", status.hardware_id = context().name();
+  status.name = name() + ": save splats", status.hardware_id = context().name();
   {
     std::lock_guard<std::mutex> lock(splats_mutex_);
     status.level = splats_why_.empty() ? 0 : 1;
-    status.message = !splats_why_.empty() ? splats_why_ : splats_of_.empty() ? "아직 저장한 지도가 없다" : "저장했다";
+    status.message = !splats_why_.empty() ? splats_why_ : splats_of_.empty() ? "no map saved yet" : "saved";
     status.values = {{"map", splats_of_}, {"service", splats_save_service_.value()}};
   }
   srf_engine::msgs::DiagnosticArray array;

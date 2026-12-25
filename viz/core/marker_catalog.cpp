@@ -4,6 +4,7 @@
 
 #include "srf_engine/math.hpp"
 #include "srf_engine/qos.hpp"
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/core/store.hpp"
 
 namespace srf_map::viz {
@@ -20,7 +21,7 @@ constexpr core::Color kZone{80, 200, 160};
 std::string MarkerCatalog::Row::text() const {
   char where[80];
   std::snprintf(where, sizeof(where), "(%.2f, %.2f, %.2f)", x, y, z);
-  return shape + " " + name + "  ·  " + kind + (persistent ? "" : " (일시)") + "  " + where;
+  return shape + " " + name + "  ·  " + kind + (persistent ? "" : std::string(" ") + srf_viz::tr("(temporary)")) + "  " + where;
 }
 
 MarkerCatalog::MarkerCatalog(core::Store& store) : slot_(store.topic<msgs::MapMarkers>("map_markers", srf_engine::QOS_LATCHED)) {}

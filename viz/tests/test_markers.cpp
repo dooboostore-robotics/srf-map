@@ -22,8 +22,8 @@ SRF_TEST(markers_screen_lists_zones_markers_and_toggles_layers) {
   srf_viz::tui::TuiDriver drive(app, 120, 30);
 
   drive.press("k");  // 탭 글자 = 바로 그 탭
-  CHECK(drive.shows("메인 › 마커 · 구역"));
-  CHECK(drive.shows("마커 · 구역 없음 (map_marker"));
+  CHECK(drive.shows("Main › Markers · zones"));
+  CHECK(drive.shows("No markers or zones (no map_marker"));
 
   msgs::MapMarkers data;
   msgs::MapZone room;
@@ -39,20 +39,20 @@ SRF_TEST(markers_screen_lists_zones_markers_and_toggles_layers) {
   dock.pose.position.y = -1.5;
   data.markers.push_back(dock);
   robot.publish("map_markers", data, srf_engine::QOS_LATCHED);
-  for (int i = 0; i < 100 && !drive.shows("구역 1 · 마커 1"); ++i) {
+  for (int i = 0; i < 100 && !drive.shows("zones 1 · markers 1"); ++i) {
     std::this_thread::sleep_for(10ms);
     drive.draw();
   }
-  CHECK(drive.shows("구역 1 · 마커 1"));
+  CHECK(drive.shows("zones 1 · markers 1"));
   CHECK(drive.shows("polygon room1  ·  room  (1.00, 1.00, 0.00)"));
-  CHECK(drive.shows("● dock  ·  charger (일시)  (3.00, -1.50, 0.00)"));
+  CHECK(drive.shows("● dock  ·  charger (temporary)  (3.00, -1.50, 0.00)"));
 
   // 지도 겹침 항목
   srf_map::viz::MarkerCatalog catalog(app.store());
   CHECK(catalog.points().size() == 1u && catalog.points()[0].label == "dock");
   CHECK(catalog.areas().size() == 1u && catalog.areas()[0].points.size() == 4u);
 
-  CHECK(drive.shows("지도에 마커 — ● 켜짐"));
+  CHECK(drive.shows("On the map: Markers: ● on"));
   drive.press("1").press("enter");
   CHECK(app.map().layer("markers")->visible() == false);
   CHECK(app.map().layer("zones")->visible());

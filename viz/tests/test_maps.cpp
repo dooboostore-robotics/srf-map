@@ -252,9 +252,9 @@ SRF_TEST(map_copy_takes_every_file_of_the_map) {
   // 같은 이름으로 두 복사가 겹친다: 늦은 쪽이 통째로 바꾸거나 거절된다. 두 지도의 파일이 섞이지 않는다
   for (int i = 0; i < 10; ++i) {
     std::string one, two;
-    {
-      std::jthread first([&] { one = copy("office", "office-2"); }), second([&] { two = copy("other", "office-2"); });
-    }
+    std::thread first([&] { one = copy("office", "office-2"); }), second([&] { two = copy("other", "office-2"); });
+    first.join();
+    second.join();
     CHECK(one.empty() || two.empty());
     const bool other = fs::exists(there / "surface.ply");
     CHECK_EQ(other ? std::string("other") : std::string("y"), text(there / "map.yaml"));

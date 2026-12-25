@@ -710,7 +710,7 @@ bool copying_folder(const std::string& folder, const std::string& map) {
 }
 
 // 복사의 마지막 걸음: 다 받아 둔 지도 from 을 to 로 옮긴다. 옛 to 의 파일은 새 지도에 없는 것까지 모두 .bak (섞이지 않게)
-// shortcut: 옮기는 동안 (이름 바꾸기 몇 번) 전원이 나가면 to 가 목록에서 빠지고 .bak 과 from 에 남는다, 문제가 되면 폴더째 바꾼다
+// shortcut: 옮기는 동안 (이름 바꾸기 몇 번) 전원이 나가거나 실패하면 to 가 목록에서 빠지고 옛것은 .bak 에 남는다 (새것은 원본 로봇에), 문제가 되면 폴더째 바꾼다
 srf_engine::msgs::String MapCatalogNode::on_replace(const srf_engine::msgs::String& request) {
   const srf_engine::Json params = srf_engine::Json::parse(request.data).value_or(srf_engine::Json::object());
   const std::string from = params["from"].as_string(), to = params["to"].as_string();
@@ -728,12 +728,12 @@ srf_engine::msgs::String MapCatalogNode::on_replace(const srf_engine::msgs::Stri
     for (const auto& file : files)
       if (file != "map.yaml") std::filesystem::rename(source / file, target / file);
     std::filesystem::rename(source / "map.yaml", target / "map.yaml");
-    std::filesystem::remove_all(source);
+    std::error_code ignored;  // 이미 바뀌었다: 치우다 실패해도 복사는 된 것이다
+    std::filesystem::remove_all(source, ignored);
     // 끊긴 복사가 남긴 것도 치운다. 아직 받고 있는 다른 복사였으면 그쪽이 거절된다 (파일이 모자란다). map.yaml 이 있으면 다 받은 것이라 둔다: 곧 자기 차례에 바꾼다
     std::vector<std::filesystem::path> left;
     for (const auto& entry : std::filesystem::directory_iterator(directory()))
       if (copying_folder(entry.path().filename().string(), to) && !std::filesystem::exists(entry.path() / "map.yaml")) left.push_back(entry.path());
-    std::error_code ignored;
     for (const auto& path : left) std::filesystem::remove_all(path, ignored);
   } catch (const std::exception& error) {
     return srf_engine::msgs::String{json_reply(false, error.what())};

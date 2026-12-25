@@ -28,7 +28,20 @@ class MarkersWebPlugin final : public srf_viz::web::VizWebPlugin {
   void configure(srf_viz::web::VizWebHost& host) override;
 };
 
-// Adds the plugins named in ids ("map", "markers") — like srf_viz::web::register_web_plugins. topics: default 3D map topics of the app.
+// Web viewer panel "maps" (Map): /plugins/maps.js — choose, load, unload, save, delete, copy from another robot, filling when saving.
+class MapsWebPlugin final : public srf_viz::web::VizWebPlugin {
+ public:
+  MapsWebPlugin();
+  void configure(srf_viz::web::VizWebHost& host) override;
+};
+
+// What the panels that work with saved maps share ("maps" here, "mapeditor" of srf-nav): relays map, map_list, map_name, map_status and adds
+// map/load, map/save, map/delete, map/unload, map/copy, map/image, map/image_put (the map_catalog services). Adding twice just replaces them.
+void add_map_catalog(srf_viz::web::VizWebHost& host);
+// slam/config and /plugins/slam_config.js: the SLAM setup running in the app (core/slam_config.hpp). "maps" and srf-nav's "slam" use it.
+void add_slam_config(srf_viz::web::VizWebHost& host);
+
+// Adds the plugins named in ids ("map", "maps", "markers") — like srf_viz::web::register_web_plugins. topics: default 3D map topics of the app.
 void register_web_plugins(srf_viz::web::VizWebPluginRegistry& registry, const std::vector<std::string>& ids, const Map3dTopics& topics = {});
 
 }  // namespace srf_map::viz

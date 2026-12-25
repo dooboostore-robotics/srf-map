@@ -5,16 +5,24 @@
 #include <utility>
 #include <vector>
 
+#include "core/map_copy.hpp"
+#include "core/slam_config.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/msgs/nvblox_msgs.hpp"
 #include "srf_engine/net/net_protocol.hpp"
+#include "srf_engine/net/origin.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/util/json.hpp"
+#include "srf_map/codecs.hpp"
+#include "srf_map/map_srv.hpp"
 #include "srf_viz/core/i18n.hpp"
+#include "srf_viz/web/context_link.hpp"
 #include "srf_viz/web/web_rpc.hpp"
 
 namespace srf_map::viz {
+
+using srf_viz::web::WebRpc;
 
 MapWebPlugin::MapWebPlugin(Map3dTopics topics)
     : VizWebPlugin({"map", "Map", "/plugins/map.js", {{"points", topics.points}, {"mesh", topics.mesh}, {"splats", topics.splats_node}}}), topics_(std::move(topics)) {}
@@ -128,9 +136,102 @@ void MarkersWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   });
 }
 
+void add_map_catalog(srf_viz::web::VizWebHost& host) {
+  using srf_engine::net::Kind;
+  register_codecs();  // the map services of an app in another process
+  host.add_topic({"map", Kind::Grid, srf_engine::QOS_LATCHED});
+  for (const char* topic : {"map_list", "map_name", "map_status"}) host.add_topic({topic, Kind::String, srf_engine::QOS_LATCHED});
+  WebRpc& rpc = host.rpc();
+  srf_engine::Context& context = host.context();
+  rpc.add("map/load", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+    const std::string name = params["name"].as_string();
+    const auto response = context.services().call<srf_map::LoadMapRequest,
+                                                  srf_map::LoadMapResponse>(
+        "map_catalog/load_map", srf_map::LoadMapRequest{name});
+    srf_engine::Json result = srf_engine::Json::object();
+    result["result"] = response.result;
+    return result;
+  });
+
+  rpc.add("map/save", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+    srf_map::SaveMapRequest request;
+    request.map_url = params["name"].as_string();
+    const auto response = context.services().call<srf_map::SaveMapRequest,
+                                                  srf_map::SaveMapResponse>(
+        "map_catalog/save_map", request);
+    srf_engine::Json result = srf_engine::Json::object();
+    result["result"] = response.result;
+    result["message"] = response.message;
+    return result;
+  });
+
+  // 지도 편집기: map.pgm 을 base64 로 주고받는다 (파일은 로봇 쪽 map_catalog 가 가진다)
+  for (const char* method : {"map/image", "map/image_put"}) {
+    const std::string service = std::string("map_catalog/") + (std::string(method) == "map/image" ? "get_map_image" : "put_map_image");
+    rpc.add(method, [&context, service](const srf_engine::Json& params, const WebRpc::Notify&) -> srf_engine::Json {
+      try {
+        const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::String>(service, srf_engine::msgs::String{params.dump()});
+        return srf_engine::Json::parse(response.data).value_or(srf_engine::Json::object());
+      } catch (const std::exception& error) {
+        srf_engine::Json result = srf_engine::Json::object();
+        result["ok"] = false;
+        result["message"] = error.what();
+        return result;
+      }
+    });
+  }
+
+  // 다른 로봇의 지도를 보는 로봇 (이 요청의 app) 으로 복사한다: {from: "이름#id" 꼬리표, name, as}. 큰 지도는 오래 걸려 다른 명령을 막지 않게 따로 돈다
+  rpc.add("map/copy", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+    srf_engine::Json result = srf_engine::Json::object();
+    try {
+      const std::string as = params["as"].as_string();
+      copy_map_files(context, srf_engine::net::parse_app(params["from"].as_string()), srf_engine::net::detail::publish_target(), params["name"].as_string(), as);
+      result["ok"] = true;
+      result["name"] = as;
+    } catch (const std::exception& error) {
+      result["ok"] = false;
+      result["message"] = error.what();
+    }
+    return result;
+  }, true);
+
+  rpc.add("map/delete", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+    const auto response = context.services().call<srf_map::DeleteMapRequest,
+                                                  srf_map::DeleteMapResponse>(
+        "map_catalog/delete_map",
+        srf_map::DeleteMapRequest{params["name"].as_string()});
+    srf_engine::Json result = srf_engine::Json::object();
+    result["result"] = response.result;
+    result["message"] = response.message;
+    return result;
+  });
+
+  rpc.add("map/unload", [&context](const srf_engine::Json&, const WebRpc::Notify&) {
+    (void)context.services().call<srf_engine::msgs::Empty, srf_engine::msgs::Empty>("map_catalog/unload_map",
+                                                            srf_engine::msgs::Empty{});
+    return srf_engine::Json::object();
+  });
+}
+
+void add_slam_config(srf_viz::web::VizWebHost& host) {
+  host.add_www(SRF_MAP_VIZ_WEB_WWW);
+  host.rpc().add("slam/config", [reader = std::make_shared<SlamConfigReader>(host.context())](const srf_engine::Json& params, const WebRpc::Notify&) {
+    return reader->read(params["app"].as_string(), params["fresh"].as_bool()).json();
+  });
+}
+
+MapsWebPlugin::MapsWebPlugin() : VizWebPlugin({"maps", srf_viz::i18n::tr_later("Map"), "/plugins/maps.js"}) {}
+
+void MapsWebPlugin::configure(srf_viz::web::VizWebHost& host) {
+  add_map_catalog(host);
+  add_slam_config(host);
+}
+
 void register_web_plugins(srf_viz::web::VizWebPluginRegistry& registry, const std::vector<std::string>& ids, const Map3dTopics& topics) {
   for (const auto& id : ids) {
     if (id == "map") registry.add(id, [topics] { return std::make_unique<MapWebPlugin>(topics); });
+    if (id == "maps") registry.add(id, [] { return std::make_unique<MapsWebPlugin>(); });
     if (id == "markers") registry.add(id, [] { return std::make_unique<MarkersWebPlugin>(); });
   }
 }

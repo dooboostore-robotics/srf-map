@@ -43,8 +43,8 @@ inline std::optional<bool> saved_mesh(const std::string& map_list, const std::st
 // 구멍 채우기 칸 (규칙: srf_viz core/fill_choice.hpp) = 메시를 내는 노드 (토픽 이름의 '/' 앞) 의 fill_holes — 웹 map_surface.js 와 같다
 inline constexpr const char* kFillParameter = "fill_holes";
 inline constexpr const char* kFillInitial = "fill_holes_initial";  // 그 노드가 켜질 때의 값 (설정 파일)
-inline constexpr const char* kFillHelp = srf_engine::i18n::tr_later("Changes fill_holes of the reconstruction node, for the faces being built. Saved files and the 2D map stay as they are (filling for a save: SLAM / Map panel)");
-inline constexpr const char* kLoadedFillHelp = srf_engine::i18n::tr_later("Closes the holes left in the saved faces up to this diameter, on this screen only. The file and the robot stay as they are. Holes with more than 1000 edges around them stay. To fill all of them, choose it when saving (SLAM / Map panel)");
+inline constexpr const char* kFillHelp = srf_engine::i18n::tr_later("Changes fill_holes of the reconstruction node, for the faces being built. Saved files and the 2D map stay as they are (filling for a save: Map panel)");
+inline constexpr const char* kLoadedFillHelp = srf_engine::i18n::tr_later("Closes the holes left in the saved faces up to this diameter, on this screen only. The file and the robot stay as they are. Holes with more than 1000 edges around them stay. To fill all of them, choose it when saving (Map panel)");
 inline constexpr const char* kSplatsFillHelp = srf_engine::i18n::tr_later("Changes fill_holes of the splat node: fills the holes of the splats that get saved (splats.ply). Separate from the settings of the 3D faces and the 2D map");
 // 스플랫을 얼마나 만들었나 = 그 노드의 진단 (diagnostics) 의 글 ("building: 35 % · ~4 min"). 1 초마다 온다 — 웹 map_surface.js 와 같다
 inline std::string splats_status(const std::string& splats_node) { return splats_node + ": splats"; }

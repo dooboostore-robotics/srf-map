@@ -1,5 +1,6 @@
 // viz/qt 의 GUI 없는 로직: 마커 입력 → upsert 요청.
 #include "map3d_topics.hpp"
+#include "map_text.hpp"
 #include "marker_draw.hpp"
 #include "marker_form.hpp"
 #include "test_framework.hpp"
@@ -71,4 +72,26 @@ SRF_TEST(viz_knows_from_the_map_list_whether_the_map_has_faces) {
   const std::string list = R"([{"name":"a","mesh":true},{"name":"b","mesh":false},{"name":"c"}])";
   CHECK(saved_mesh(list, "a") == true && saved_mesh(list, "b") == false && saved_mesh(list, "") == false);
   CHECK(!saved_mesh(list, "c") && !saved_mesh(list, "d") && !saved_mesh("{", "a"));
+}
+
+SRF_TEST(viz_map_text_default_map_name_is_web_format) {
+  CHECK(default_map_name(0) == "map_1970-01-010000");
+  CHECK(default_map_name(1798212600) == "map_2026-12-251530");  // 2026-12-25T15:30Z
+}
+
+SRF_TEST(viz_map_text_suggest_copy_name) {
+  CHECK(suggest_copy_name("office", {}) == "office");
+  CHECK(suggest_copy_name("office", {"office", "office-2"}) == "office-3");
+  CHECK(suggest_copy_name("", {""}).empty());
+}
+
+SRF_TEST(viz_map_text_map_entries_and_id_text) {
+  const auto maps = map_entries(R"([{"name":"bare","origin":"","id":""},{"name":"office","origin":"abcdef123456","id":"0123456789"}])");
+  CHECK((maps == std::vector<MapEntry>{{"bare", "", ""}, {"office", "abcdef123456", "0123456789"}}));
+  CHECK(map_id_text(maps, "office", false) == " · abcdef/012345");
+  CHECK(map_id_text(maps, "office", true) == " · origin abcdef · id 012345");
+  CHECK(map_id_text(maps, "bare", false).empty());
+  CHECK(map_id_text(maps, "none", false).empty());
+  CHECK(map_entries("not json").empty());
+  CHECK(map_entries("office\nlab").empty());  // 옛 줄 형식은 읽지 않는다
 }

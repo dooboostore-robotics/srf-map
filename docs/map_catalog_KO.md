@@ -96,7 +96,7 @@ maps_directory/            (비우면 지금 작업 폴더)
 
 ### 로봇끼리 지도 복사
 
-로봇끼리는 이어져 있지 않다. 중앙 서버가 한 로봇에서 파일을 읽어 (`get_map_file`) 다른 로봇에 쓴다 (`put_map_file`. `.tmp` 파일에 쓴 뒤 이름을 바꾼다. `map.yaml` 이 오면 그 폴더에 있던 `splats.ply` 는 거기 있던 지도의 것이므로 `splats.ply.bak` 으로 옮긴다). 부름 한 번에 파일 전체가 바이트로 가고, 나누는 것은 네트워크 층이 한다. 파일을 복사하는 동안 로봇의 메모리는 파일 크기의 두 배쯤 늘어난다 (2026-12-24 에 PC 의 두 프로세스 사이에서 111 MB `surface.ply` 로, 토큰이 있을 때와 없을 때 쟀다: 읽을 때 2.0 배, 쓸 때 2.0–2.3 배). `max_message_size` (256 MiB) 를 넘는 파일은 복사할 수 없고, 그렇다고 알리며 실패한다. 되는 파일: `map.yaml`, `map.pgm`, `map.id`, `markers.yaml`, `surface.ply`, `splats.ply`, `slam_state.bin`, `keyframe_clouds.bin`. 무엇을 달라고 할지는 읽는 쪽이 정한다: 뷰어의 지도 복사는 `keyframe_clouds.bin` (수십에서 수백 MB) 을 뺀다. 거기서 나온 면이 이미 `surface.ply` 에 있기 때문이다.
+로봇끼리는 이어져 있지 않다. 중앙 서버가 한 로봇에서 파일을 읽어 (`get_map_file`) 다른 로봇에 쓴다 (`put_map_file`. `.tmp` 파일에 쓴 뒤 이름을 바꾼다. `map.yaml` 이 오면 그 폴더에 있던 `splats.ply` 는 거기 있던 지도의 것이므로 `splats.ply.bak` 으로 옮긴다). 부름 한 번에 파일 전체가 바이트로 가고, 나누는 것은 네트워크 층이 한다. 파일을 복사하는 동안 로봇의 메모리는 파일 크기의 두 배쯤 늘어난다 (2026-12-24 에 PC 의 두 프로세스 사이에서 111 MB `surface.ply` 로, 토큰이 있을 때와 없을 때 쟀다: 읽을 때 2.0 배, 쓸 때 2.0–2.3 배). `max_message_size` (256 MiB) 를 넘는 파일은 복사할 수 없고, 그렇다고 알리며 실패한다. 되는 파일: `map.yaml`, `map.pgm`, `map.id`, `markers.yaml`, `surface.ply`, `splats.ply`, `slam_state.bin`, `keyframe_clouds.bin`. 무엇을 달라고 할지는 읽는 쪽이 정한다: 뷰어의 지도 복사는 모두 달라고 한다. `keyframe_clouds.bin` 이 가장 크고 (진짜 방 하나의 지도들에서 6–46 MB) 맨 뒤에 간다.
 
 고친 지도를 새 이름으로 저장하면 (`from` 을 준 `put_map_image`) `keyframe_clouds.bin` 과 `splats.ply` 도 따라간다. 하드 링크라 자리를 더 쓰지 않는다. 하드 링크가 안 되는 디스크에서는 빠진다.
 

@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/topic.hpp"
@@ -42,6 +43,8 @@ class MapsPlugin final : public QObject, public srf_viz::qt::VizPlugin {
   void read_config();  // 채우기의 지금 값 (core/slam_config.hpp) 을 작업 스레드에서 읽는다
   void show_fill(const SlamConfig& config);
   void set_fill(const std::string& name, const std::string& value);
+  std::vector<std::string> copy_sources();  // 지도 목록을 내는 다른 App
+  void open_merge_dialog();  // web mergeMaps: 불러온 지도 + 고른 하나 이상 → 새 지도
   void open_copy_dialog();  // web importMap: 다른 로봇의 지도를 보는 로봇으로 복사 (map_catalog/get_map_file → put_map_file)
   [[nodiscard]] std::string map_status_text() const;
 
@@ -52,6 +55,7 @@ class MapsPlugin final : public QObject, public srf_viz::qt::VizPlugin {
   QLabel* status_label_ = nullptr;  // 버튼 (서비스) 결과만 — map_status 요약은 map_label_
   QLabel* map_label_ = nullptr;
   QPushButton* copy_button_ = nullptr;
+  QPushButton* merge_button_ = nullptr;  // map_merge 액션이 없는 App 이면 못 누른다
   QTimer* timer_ = nullptr;
   srf_viz::qt::FillBox* fill_3d_ = nullptr;  // 저장할 때 채우기
   QComboBox* fill_2d_ = nullptr;

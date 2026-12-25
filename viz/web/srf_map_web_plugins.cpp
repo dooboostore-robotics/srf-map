@@ -4,12 +4,14 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "core/map_copy.hpp"
+#include "core/map_merge.hpp"
 #include "core/slam_config.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
@@ -247,6 +249,41 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
       result["ok"] = false;
       result["message"] = error.what();
     }
+    return result;
+  }, true);
+
+  // 지도 합치기: 보는 로봇의 map_merge 액션이 한다. {maps: [{app, name}, …], mine: [있는 지도 이름], name, id} → 끝날 때까지 돈다. 진행은 같은 이름의 이벤트로
+  rpc.add("map/can_merge", [&context](const srf_engine::Json&, const WebRpc::Notify&) {
+    srf_engine::Json result = srf_engine::Json::object();
+    result["ok"] = can_merge_maps(context, srf_engine::net::detail::publish_target());
+    return result;
+  });
+  struct Cancelled {
+    std::mutex mutex;
+    std::set<std::string> ids;
+  };
+  auto cancelled = std::make_shared<Cancelled>();
+  rpc.add("map/merge_cancel", [cancelled](const srf_engine::Json& params, const WebRpc::Notify&) {
+    std::lock_guard<std::mutex> lock(cancelled->mutex);
+    cancelled->ids.insert(params["id"].as_string());
+    return srf_engine::Json::object();
+  });
+  rpc.add("map/merge", [&context, cancelled](const srf_engine::Json& params, const WebRpc::Notify& notify) {
+    const std::string id = params["id"].as_string();
+    std::vector<MergeMap> maps;
+    std::vector<std::string> mine;
+    if (params["maps"].is_array())
+      for (const auto& map : params["maps"].as_array()) maps.push_back({map["app"].as_string(), map["name"].as_string()});
+    if (params["mine"].is_array())
+      for (const auto& name : params["mine"].as_array()) mine.push_back(name.as_string());
+    srf_engine::Json result = srf_engine::Json::object();
+    result["message"] = merge_maps(context, srf_engine::net::detail::publish_target(), maps, mine, params["name"].as_string(), [&](double progress, const std::string& stage) {
+      srf_engine::Json said = srf_engine::Json::object();
+      said["id"] = id, said["progress"] = progress, said["stage"] = stage;
+      notify("map/merge", said);
+      std::lock_guard<std::mutex> lock(cancelled->mutex);
+      return cancelled->ids.erase(id) == 0;
+    });
     return result;
   }, true);
 

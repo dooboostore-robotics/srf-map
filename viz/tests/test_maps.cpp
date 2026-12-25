@@ -14,6 +14,9 @@
 
 #include "core/slam_config.hpp"
 #include "core/map_copy.hpp"
+#include "core/map_merge.hpp"
+#include "srf_engine/action.hpp"
+#include "srf_engine/util/json.hpp"
 #include "tui/maps_plugin.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
@@ -263,4 +266,97 @@ SRF_TEST(map_copy_takes_every_file_of_the_map) {
     CHECK_EQ(0, unfinished());
   }
   fs::remove_all(root);
+}
+
+// 지도 합치기: 다른 앱의 지도는 "이름@App" 으로 복사해 쓰고, 되든 안 되든 그 복사본만 지운다. 까닭은 그대로 오고, 취소가 간다
+SRF_TEST(map_merge_borrows_maps_of_other_apps_and_returns_the_reason) {
+  using srf_engine::Json;
+  using String = msgs::String;
+  srf_engine::Context::Options options[3];
+  options[0].network.name = "from", options[1].network.name = "to", options[2].network.name = "viz";
+  for (auto& one : options) one.network.security = false;
+  for (int i = 0; i < 2; ++i) options[i].network.host = "127.0.0.1", options[i].network.port = 0;
+  srf_map::register_codecs();
+  srf_engine::Context from(options[0]), to(options[1]);
+  for (auto* app : {&from, &to}) options[2].network.add_server("127.0.0.1", app->peer_network()->port());
+  srf_engine::Context viz(options[2]);
+  srf_engine::Node reader(from, "from"), writer(to, "to");
+  auto get = reader.create_service<srf_map::GetMapFileRequest, srf_map::GetMapFileResponse>("map_catalog/get_map_file", [](const srf_map::GetMapFileRequest&) { return srf_map::GetMapFileResponse{true, "", {1}}; });
+  auto put = writer.create_service<srf_map::PutMapFileRequest, srf_map::PutMapFileResponse>("map_catalog/put_map_file", [](const srf_map::PutMapFileRequest&) { return srf_map::PutMapFileResponse{true, ""}; });
+  std::mutex mutex;
+  std::vector<std::string> deleted, asked;
+  auto replace = writer.create_service<String, String>("map_catalog/replace_map", [](const String&) { return String{R"({"ok":true})"}; });
+  auto remove = writer.create_service<srf_map::DeleteMapRequest, srf_map::DeleteMapResponse>("map_catalog/delete_map", [&](const srf_map::DeleteMapRequest& r) {
+    std::lock_guard<std::mutex> lock(mutex);
+    deleted.push_back(r.map_url);
+    return srf_map::DeleteMapResponse{true, ""};
+  });
+  const auto b = srf_engine::net::app_named("to");
+  srf_engine::ActionServer<String, String, String> server(writer, srf_map::MAP_MERGE_ACTION, [&](auto& handle) {
+    const Json goal = Json::parse(handle.goal().data).value_or(Json::object());
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      asked.clear();
+      for (const auto& map : goal["maps"].as_array()) asked.push_back(map.as_string());
+    }
+    if (goal["name"].as_string() == "slow") {
+      for (int i = 0; i < 500 && !handle.is_cancel_requested(); ++i) handle.publish_feedback(String{R"({"progress":0.5,"stage":"x"})"}), std::this_thread::sleep_for(10ms);
+      return String{R"({"ok":false,"reason":"cancelled"})"};
+    }
+    if (goal["name"].as_string() == "bad") return String{R"({"ok":false,"reason":"cannot place 'hall': too few walls in common"})"};
+    return String{R"({"ok":true,"maps":[{"name":"office"},{"name":"hall","matched_m":9.0,"overlap_m2":30.0,"agreement":0.95,"wall_offset_cm":1.2}]})"};
+  });
+  for (int i = 0; i < 200 && (!srf_map::viz::can_merge_maps(viz, b) || viz.services().owners("map_catalog/get_map_file").empty()); ++i) std::this_thread::sleep_for(20ms);
+  CHECK(srf_map::viz::can_merge_maps(viz, b));
+  CHECK(!srf_map::viz::can_merge_maps(viz, srf_engine::net::app_named("from")));
+
+  const std::vector<srf_map::viz::MergeMap> maps{{"", "office"}, {"from", "hall"}};
+  const auto merge = [&](const std::string& name, const std::function<bool(double, const std::string&)>& proceed) -> std::string {
+    try {
+      return srf_map::viz::merge_maps(viz, b, maps, {"office", "hall@from"}, name, proceed);
+    } catch (const std::exception& error) {
+      return std::string("! ") + error.what();
+    }
+  };
+  const auto go = [](double, const std::string&) { return true; };
+  CHECK(merge("both", go).find("30 m²") != std::string::npos);
+  CHECK(asked == (std::vector<std::string>{"office", "hall@from-2"}));  // 있던 hall@from 은 안 덮는다
+  CHECK(deleted == std::vector<std::string>{"hall@from-2"});
+  CHECK_EQ(std::string("! cannot place hall: too few walls in common"), merge("bad", go));
+  CHECK_EQ(std::size_t{2}, deleted.size());
+  CHECK_EQ(std::string("! cancelled"), merge("slow", [](double progress, const std::string&) { return progress < 0.4; }));
+  CHECK_EQ(std::size_t{3}, deleted.size());
+}
+
+// 터미널: map_merge 가 없는 앱이면 못 누르고, 있으면 불러온 지도 + 고른 것 + 새 이름이 그대로 간다
+SRF_TEST(map_page_merges_the_loaded_map_with_the_chosen_ones) {
+  using srf_engine::Json;
+  using String = msgs::String;
+  srf_engine::Context context;
+  srf_engine::Node robot(context, "robot", {{"node_diagnostics_period", 0.0}});
+  srf_viz::tui::App app(context, {.title = "t"});
+  app.install(std::make_unique<srf_map::viz::MapsTuiPlugin>());
+  srf_viz::tui::TuiDriver drive(app, 160, 36);
+  robot.publish("map_list", String{R"([{"name":"hall"},{"name":"lab"},{"name":"office"}])"}, srf_engine::QOS_LATCHED);
+  robot.publish("map_name", String{"lab"}, srf_engine::QOS_LATCHED);
+  drive.press("b");
+  CHECK(until(drive, [&] { return drive.shows("3) office"); }));
+  drive.press("j");
+  CHECK(!drive.shows("Maps to add to lab"));
+  std::mutex mutex;
+  std::string asked;
+  srf_engine::ActionServer<String, String, String> server(robot, srf_map::MAP_MERGE_ACTION, [&](auto& handle) {
+    std::lock_guard<std::mutex> lock(mutex);
+    asked = handle.goal().data;
+    return String{R"({"ok":false,"reason":"a map has no walls"})"};
+  });
+  drive.press("j");
+  CHECK(until(drive, [&] { return drive.shows("Maps to add to lab"); }));
+  drive.press("down").press("space").press("enter");  // hall · office 가운데 office
+  CHECK(until(drive, [&] { return drive.shows("lab-merged"); }));
+  drive.press("enter");
+  CHECK(until(drive, [&] { return drive.shows("Not merged, nothing was made: a map has no walls"); }));
+  const Json goal = Json::parse(asked).value_or(Json::object());
+  CHECK_EQ(std::string("lab-merged"), goal["name"].as_string());
+  CHECK(goal["maps"].as_array().size() == 2 && goal["maps"].as_array()[0].as_string() == "lab" && goal["maps"].as_array()[1].as_string() == "office");
 }

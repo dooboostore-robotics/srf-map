@@ -49,6 +49,7 @@ export function init(host) {
   const manyRobots = () => (host.apps?.() ?? []).length > 1;
   const focusTag = () => host.reference?.() || '';
   const robotTag = (origin) => host.appLabel?.(origin) || origin;
+  const sources = () => (host.apps?.() ?? []).filter((app) => app.origin !== focusTag() && mapLists.has(app.origin));  // 지도 목록을 내는 다른 App
   function renderMapList() {
     const current = mapSelect.value;
     mapSelect.replaceChildren(say(new Option('', ''), t('srf-map.maps.select_a_map')));
@@ -61,8 +62,8 @@ export function init(host) {
     }
   });
 
-  // 지도를 들여오는 창 하나 (다른 로봇에서 · 파일에서): 칸들 · 상태 줄 · 단추 줄
-  function openPopup(titleText) {
+  // 지도를 들여오는 창 하나 (다른 로봇에서 · 파일에서 · 합치기): 칸들 · 상태 줄 · 단추 줄. 바깥을 누르면 닫힌다 (closable 이 false 면 그대로)
+  function openPopup(titleText, closable = () => true) {
     const overlay = document.createElement('div');
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;display:flex;align-items:center;justify-content:center';
     const box = document.createElement('div');
@@ -73,7 +74,7 @@ export function init(host) {
     title.style.fontWeight = '600';
     box.append(title);
     const close = () => overlay.remove();
-    overlay.addEventListener('pointerdown', (event) => { if (event.target === overlay) close(); });
+    overlay.addEventListener('pointerdown', (event) => { if (event.target === overlay && closable()) close(); });
     overlay.append(box);
     document.body.append(overlay);
     return { box, field, close };
@@ -219,6 +220,65 @@ export function init(host) {
     button(actions, t('srf-map.common.cancel'), close);
   }
 
+  // 지도 합치기: 지금 불러온 지도 + 고른 하나 이상 (다른 로봇의 것이면 복사해 쓰고 지운다) → 보는 로봇에 새 지도 하나. 원본은 그대로
+  function mergeMaps() {
+    const here = focusTag();
+    const mine = myMaps();
+    if (!loadedMap) { host.toast(t('srf-map.merge.load_first')); return; }
+    const { box, field, close } = openPopup(t('srf-map.merge.title', robotTag(here)), () => !running);
+    const muted = (text = '') => { const node = document.createElement('div'); node.className = 'muted'; box.append(say(node, text)); return node; };
+    muted(t('srf-map.merge.choose', loadedMap));
+    const list = document.createElement('div');
+    list.style.cssText = 'max-height:40vh;overflow:auto;display:grid;gap:4px';
+    const picks = [];
+    const add = (app, name) => {
+      const label = document.createElement('label');
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      label.append(check, ` ${app ? `${robotTag(app)} · ` : ''}${name}${idText(app || here, name)}`);
+      list.append(label);
+      picks.push({ app, name, check });
+    };
+    for (const name of mine) if (name !== loadedMap) add('', name);
+    for (const robot of sources()) for (const name of mapLists.get(robot.origin)) add(robot.origin, name);
+    box.append(list);
+    const nameInput = field(t('srf-map.maps.save_as'), document.createElement('input'));
+    nameInput.value = freeName(`${loadedMap}-merged`);
+    const status = muted();
+    status.style.whiteSpace = 'pre-line';
+    if (!picks.length) say(status, t('srf-map.merge.no_other_map'));
+    const actions = buttonRow(box);
+    const id = `${Date.now()}-${Math.random()}`;
+    let running = false;
+    const start = button(actions, t('srf-map.merge.merge'), async () => {
+      const chosen = picks.filter((pick) => pick.check.checked);
+      const as = nameInput.value.trim();
+      if (!chosen.length) { say(status, t('srf-map.merge.choose_one')); return; }
+      if (nameProblem(as)) { say(status, t('srf-map.maps.the_name_is_empty_or')); return; }
+      if (mine.includes(as)) { say(status, t('srf-map.merge.name_taken', as)); return; }
+      running = true;
+      start.disabled = true;
+      say(status, t('srf-map.merge.merging'));
+      const off = host.onEvent('map/merge', (said) => { if (said.id === id) say(status, t((tr) => `${tr('srf-map.merge.merging')} ${Math.round(100 * said.progress)} % · ${said.stage}`)); });
+      try {
+        host.noteReferenceOnly(t('srf-map.merge.merge_maps'));
+        const maps = [{ app: '', name: loadedMap }, ...chosen.map(({ app, name }) => ({ app, name }))];
+        const done = await host.rpc('map/merge', { maps, mine, name: as, id }, 3600000);
+        await arrived(as, false);
+        host.toast(t('srf-map.merge.merged', as), 6000, true);
+        say(status, done.message);
+        say(cancel, t('srf-map.merge.close'));
+      } catch (error) {
+        say(status, t('srf-map.merge.not_merged', error.message));
+        start.disabled = false;
+      } finally {
+        off();
+        running = false;
+      }
+    }, 'primary');
+    const cancel = button(actions, t('srf-map.common.cancel'), () => (running ? host.rpc('map/merge_cancel', { id }) : close()));
+  }
+
   // 지도 칸 바로 아래: 다른 로봇의 지도를 이 로봇으로 복사해 온다 (로봇이 여럿일 때만)
   const importRow = buttonRow(body);
   const importButton = button(importRow, t('srf-map.maps.copy_a_map_from_another'), () => importMap());
@@ -226,6 +286,16 @@ export function init(host) {
   button(buttonRow(body), t('srf-map.maps.add_map_files'), () => uploadMap()).style.width = '100%';
   const syncImport = () => { importRow.hidden = !manyRobots(); };
   syncImport();
+
+  const mergeButton = button(buttonRow(body), t('srf-map.merge.merge_maps'), mergeMaps);
+  mergeButton.style.width = '100%';
+  const syncMerge = () => host.rpc('map/can_merge', {}).then((reply) => {
+    mergeButton.disabled = !reply.ok;
+    say(mergeButton, reply.ok ? '' : t('srf-map.merge.no_node'), 'title');
+  }, () => { mergeButton.disabled = true; });
+  mergeButton.disabled = true;
+  setInterval(syncMerge, 5000);
+  window.addEventListener('app-reference', syncMerge);
 
   const buttons = buttonRow(body);
   initialPoseButton(host, buttonRow(body)).style.width = '100%';  // 지도를 불러온 다음 하는 일

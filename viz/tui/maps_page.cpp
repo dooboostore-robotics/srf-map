@@ -1,8 +1,13 @@
 #include "tui/maps_page.hpp"
 
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <mutex>
 #include <utility>
 
 #include "core/map_catalog_model.hpp"
+#include "core/map_merge.hpp"
 #include "srf_viz/core/bus.hpp"
 #include "srf_viz/core/i18n.hpp"
 #include "srf_viz/tui/app.hpp"
@@ -14,6 +19,16 @@ namespace srf_map::viz {
 
 namespace core = srf_viz::core;
 namespace tui = srf_viz::tui;
+
+struct MapsPage::Merging {
+  std::atomic<bool> stop{false};
+  std::mutex mutex;
+  std::string said;
+};
+
+MapsPage::~MapsPage() {
+  if (merging_) merging_->stop = true;
+}
 
 MapsPage::MapsPage(tui::App& app, MapCatalogModel& model)
     : Menu(srf_viz::i18n::tr_later("srf-map.common.map")), app_(app), model_(model), reader_(std::make_shared<SlamConfigReader>(app.bus().node().context())) {
@@ -65,6 +80,10 @@ void MapsPage::rebuild() {
     }, now);
   }, tui::PredicateFn{}, fills);
   add<tui::ActionItem>("u", srf_viz::i18n::tr_later("srf-map.maps.unload_the_map"), [this] { done(srf_viz::tr("srf-map.maps.unload"), model_.unload(), srf_viz::tr("srf-map.maps.the_map_is_unloaded")); });
+  add<tui::ActionItem>("j", tui::LabelFn([this] { return std::string(merging_ ? srf_viz::tr("srf-map.merge.cancel_merging") : srf_viz::tr("srf-map.merge.merge_maps")); }), [this] { merge(); }, tui::PredicateFn{}, [this] {
+    const auto to = app_.bus().robots().target();
+    return merging_ != nullptr || can_merge_maps(app_.bus().node().context(), to);
+  });
   shown_maps_ = model_.maps();
   if (shown_maps_.empty()) add<tui::InfoItem>(srf_viz::i18n::tr_later("srf-map.maps.no_saved_maps_map_list"));
   for (std::size_t i = 0; i < shown_maps_.size(); ++i) {
@@ -78,6 +97,10 @@ tui::Lines MapsPage::center_lines() {
   tui::Lines lines;
   lines.push_back({.text = srf_viz::tr("srf-map.maps.loaded_map_2"), .value = value(model_.loaded_map())});
   lines.push_back({.text = srf_viz::tr("srf-map.maps.map_state"), .value = value(model_.map_status())});
+  if (merging_) {
+    const std::lock_guard<std::mutex> lock(merging_->mutex);
+    lines.push_back({.text = srf_viz::tr("srf-map.merge.merging"), .value = merging_->said});
+  }
   lines.push_back({""});
   lines.push_back({srf_viz::i18n::text("srf-map.maps.maps_choose_one_to_load", shown_maps_.size()), core::Tone::Dim});
   return lines;
@@ -109,6 +132,50 @@ void MapsPage::save() {
   spec.initial = default_map_name(std::time(nullptr));
   app_.ui().input(spec, [this](std::optional<std::string> name) {
     if (name) done(srf_viz::tr("srf-map.maps.save"), model_.save(*name), srf_viz::tr("srf-map.maps.saved_2") + (name->empty() ? std::string() : ": " + *name));
+  });
+}
+
+void MapsPage::merge() {
+  if (merging_) {
+    merging_->stop = true;
+    return;
+  }
+  const std::string loaded = model_.loaded_map();
+  if (loaded.empty()) return app_.ui().toast(srf_viz::tr("srf-map.merge.load_first"), core::Tone::Error);
+  std::vector<std::string> mine, others;
+  for (const auto& map : shown_maps_) {
+    mine.push_back(map.name);
+    if (map.name != loaded) others.push_back(map.name);  // shortcut: 이 로봇의 지도만 — 터미널에는 지도 복사 화면이 없다, 다른 로봇의 것까지 고르려면 앱마다의 map_list 를 받는다
+  }
+  if (others.empty()) return app_.ui().toast(srf_viz::tr("srf-map.merge.no_other_map"), core::Tone::Error);
+  std::vector<std::string> labels;
+  for (const auto& name : others) labels.push_back(name + map_id_text(shown_maps_, name, false));
+  app_.ui().choose_many(srf_viz::i18n::text("srf-map.merge.maps_to_add", loaded.c_str()), labels, std::vector<bool>(labels.size(), false), [this, loaded, mine, others](std::optional<std::vector<std::size_t>> picked) {
+    if (!picked) return;
+    if (picked->empty()) return app_.ui().toast(srf_viz::tr("srf-map.merge.choose_one"), core::Tone::Error);
+    std::vector<MergeMap> maps{{"", loaded}};
+    for (const auto i : *picked) maps.push_back({"", others[i]});
+    core::InputSpec spec;
+    spec.title = srf_viz::tr("srf-map.merge.merge_maps");
+    spec.body = {srf_viz::i18n::text("srf-map.merge.stays", loaded.c_str())};
+    spec.prompt = srf_viz::tr("srf-map.maps.save_as");
+    spec.initial = suggest_copy_name(loaded + "-merged", mine);
+    app_.ui().input(spec, [this, maps, mine](std::optional<std::string> name) {
+      if (!name || name->empty()) return;
+      if (std::find(mine.begin(), mine.end(), *name) != mine.end()) return app_.ui().toast(srf_viz::i18n::text("srf-map.merge.name_taken", name->c_str()), core::Tone::Error);
+      merging_ = std::make_shared<Merging>();
+      app_.bus().run([&context = app_.bus().node().context(), to = app_.bus().robots().target(), maps, mine, name = *name, merging = merging_] {
+        return merge_maps(context, to, maps, mine, name, [&](double progress, const std::string& stage) {
+          const std::lock_guard<std::mutex> lock(merging->mutex);
+          merging->said = std::to_string(std::lround(100.0 * progress)) + " % · " + stage;
+          return !merging->stop;
+        });
+      }).then(lifetime_.guard(), [this](const core::Result<std::string>& done) {
+        merging_.reset();
+        if (done) app_.ui().toast(done.value());
+        else app_.ui().toast(srf_viz::i18n::text("srf-map.merge.not_merged", done.error().c_str()), core::Tone::Error);
+      });
+    });
   });
 }
 

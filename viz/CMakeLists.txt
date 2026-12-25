@@ -6,7 +6,7 @@
 # core/  — Qt · 터미널이 같이 쓰는 화면과 상관없는 모델 · 글 규칙 (srf_map::viz_core)
 # qt/    — Qt 패널 (srf_map::viz_qt)   web/ — 웹 패널 (srf_map::viz_web)   tui/ — 터미널 화면 (srf_map::viz_tui)   tests/ — 시험
 if(TARGET srf_viz::core AND TARGET srf_map::srf_map AND NOT TARGET srf_map_viz_core)
-  add_library(srf_map_viz_core STATIC core/map_catalog_model.cpp core/map_copy.cpp core/marker_catalog.cpp core/slam_config.cpp)
+  add_library(srf_map_viz_core STATIC core/map_catalog_model.cpp core/map_copy.cpp core/map_merge.cpp core/marker_catalog.cpp core/slam_config.cpp)
   add_library(srf_map::viz_core ALIAS srf_map_viz_core)
   target_include_directories(srf_map_viz_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(srf_map_viz_core PUBLIC srf_viz::core srf_map::srf_map)

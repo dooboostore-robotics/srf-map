@@ -1,6 +1,7 @@
 #include "maps_plugin.hpp"
 
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDialog>
 #include <QDockWidget>
 #include <QFormLayout>
@@ -9,7 +10,9 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QMainWindow>
 #include <QStatusBar>
@@ -20,7 +23,9 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cmath>
 #include <ctime>
 #include <memory>
 #include <thread>
@@ -29,6 +34,7 @@
 
 #include "call_for_targets.hpp"
 #include "core/map_copy.hpp"
+#include "core/map_merge.hpp"
 #include "core/map_text.hpp"
 
 #include "srf_engine/msgs.hpp"
@@ -129,6 +135,10 @@ void MapsPlugin::initialize(VizHost& host) {
   copy_button_->setVisible(false);
   grid->addWidget(copy_button_, 7, 0, 1, 4);
   connect(copy_button_, &QPushButton::clicked, this, &MapsPlugin::open_copy_dialog);
+  merge_button_ = srf_viz::qt::say(new QPushButton(panel), "srf-map.merge.merge_maps");
+  merge_button_->setEnabled(false);
+  grid->addWidget(merge_button_, 8, 0, 1, 4);
+  connect(merge_button_, &QPushButton::clicked, this, &MapsPlugin::open_merge_dialog);
   connect(load, &QPushButton::clicked, this, [this, load] {
     if (host_ == nullptr) {
       return;
@@ -255,10 +265,10 @@ void MapsPlugin::initialize(VizHost& host) {
   fills->addWidget(fill_3d_);
   fills->addWidget(flat);
   fill_->hide();
-  grid->addWidget(fill_, 8, 0, 1, 4);
+  grid->addWidget(fill_, 9, 0, 1, 4);
   config_reader_ = std::make_shared<SlamConfigReader>(model->node().context());
 
-  grid->setRowStretch(9, 1);
+  grid->setRowStretch(10, 1);
   dock_->setWidget(panel);
   host.add_dock(dock_, Qt::RightDockWidgetArea);
 
@@ -374,6 +384,10 @@ void MapsPlugin::refresh() {
     map_combo_->setCurrentIndex(index >= 0 ? index : 0);
   }
   copy_button_->setVisible(host_->model().robot_rows().size() > 1);  // 중계로 붙은 로봇도 원본이 될 수 있다
+  const std::string here = host_->model().focus_robot();
+  const bool can_merge = can_merge_maps(host_->model().node().context(), here.empty() ? srf_engine::net::AppFilter{} : srf_engine::net::app_named(here));
+  merge_button_->setEnabled(can_merge);
+  merge_button_->setToolTip(can_merge ? QString() : QObject::tr("srf-map.merge.no_node"));
 
   loaded_label_->setText(QObject::tr("srf-map.maps.loaded_map").arg(name.empty() ? QObject::tr("srf-map.maps.none") : QString::fromStdString(name + map_id_text(maps, name, true))));
   QString status = QString::fromStdString(map_status_text().empty() ? "-" : map_status_text());
@@ -410,6 +424,101 @@ void MapsPlugin::refresh() {
     status += (" | " + QObject::tr("srf-map.maps.goal")).arg(QString::fromStdString(goal->data));
   }
   map_label_->setText(QObject::tr("srf-map.maps.map").arg(status));  // 버튼 결과 글 (status_label_) 은 덮지 않는다
+}
+
+std::vector<std::string> MapsPlugin::copy_sources() {
+  const auto robots = host_->model().robot_rows();  // 중계로 붙은 로봇도 원본이 될 수 있다
+  const std::string here = host_->model().focus_robot();
+  std::vector<std::string> out;
+  std::lock_guard<std::mutex> lock(loaded_mutex_);
+  for (const auto& robot : robots)
+    if ((robot.online || robot.connected) && robot.name != here && lists_by_robot_.count(robot.name) != 0) out.push_back(robot.name);
+  return out;
+}
+
+void MapsPlugin::open_merge_dialog() {
+  if (host_ == nullptr) return;
+  const std::string here = host_->model().focus_robot();
+  std::string loaded;
+  std::map<std::string, std::string> lists;
+  {
+    std::lock_guard<std::mutex> lock(loaded_mutex_);
+    loaded = loaded_name_, lists = lists_by_robot_;
+  }
+  if (loaded.empty()) {
+    srf_viz::qt::say(status_label_, "srf-map.merge.load_first");
+    return;
+  }
+  auto* dialog = new QDialog(dock_);
+  dialog->setAttribute(Qt::WA_DeleteOnClose);
+  dialog->setWindowTitle(QObject::tr("srf-map.merge.title_2").arg(QString::fromStdString(here)));
+  auto* form = new QFormLayout(dialog);
+  auto* first = new QLabel(QObject::tr("srf-map.merge.choose_2").arg(QString::fromStdString(loaded)), dialog);
+  first->setWordWrap(true);
+  form->addRow(first);
+  auto* list = new QListWidget(dialog);
+  std::vector<MergeMap> picks;
+  std::vector<std::string> mine;
+  const auto add = [&](const std::string& app, const std::string& robot) {
+    const auto maps = map_entries(lists[robot]);
+    for (const auto& map : maps) {
+      if (app.empty()) mine.push_back(map.name);
+      if (app.empty() && map.name == loaded) continue;
+      auto* item = new QListWidgetItem(QString::fromStdString((app.empty() ? "" : app + " · ") + map.name + map_id_text(maps, map.name, false)), list);
+      item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+      item->setCheckState(Qt::Unchecked);
+      picks.push_back({app, map.name});
+    }
+  };
+  add("", here);
+  for (const auto& robot : copy_sources()) add(robot, robot);
+  form->addRow(list);
+  auto* name_edit = new QLineEdit(QString::fromStdString(suggest_copy_name(loaded + "-merged", mine)), dialog);
+  form->addRow(srf_viz::qt::say(new QLabel(), "srf-map.maps.save_as"), name_edit);
+  auto* status = new QLabel(picks.empty() ? QObject::tr("srf-map.merge.no_other_map") : QString(), dialog);
+  status->setWordWrap(true);
+  form->addRow(status);
+  auto* actions = new QHBoxLayout();
+  auto* start = srf_viz::qt::say(new QPushButton(dialog), "srf-map.merge.merge");
+  auto* cancel = srf_viz::qt::say(new QPushButton(dialog), "srf-map.common.cancel");
+  actions->addWidget(start);
+  actions->addWidget(cancel);
+  form->addRow(actions);
+  const auto stop = std::make_shared<std::atomic<bool>>(false);
+  connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
+  connect(dialog, &QDialog::finished, dialog, [stop] { *stop = true; });  // 도는 중에 닫으면 취소
+  connect(start, &QPushButton::clicked, dialog, [=, this] {
+    std::vector<MergeMap> maps{{"", loaded}};
+    for (int i = 0; i < list->count(); ++i)
+      if (list->item(i)->checkState() == Qt::Checked) maps.push_back(picks[static_cast<std::size_t>(i)]);
+    const QString as = name_edit->text().trimmed();
+    if (maps.size() < 2) return void(srf_viz::qt::say(status, "srf-map.merge.choose_one"));
+    if (as.isEmpty() || as.contains('/') || as.contains('\\')) return void(srf_viz::qt::say(status, "srf-map.maps.the_name_is_empty_or"));
+    if (std::find(mine.begin(), mine.end(), as.toStdString()) != mine.end()) return status->setText(QObject::tr("srf-map.merge.name_taken_2").arg(as));
+    note_reference_only(*host_, srf_viz::i18n::tr_later("srf-map.merge.merge_maps"));
+    start->setEnabled(false);
+    srf_viz::qt::say(status, "srf-map.merge.merging");
+    const QPointer<QLabel> said(status);
+    run_in_background(dialog, [=, node = &host_->model().node(), as = as.toStdString()] {
+      return QString::fromStdString(merge_maps(node->context(), here.empty() ? srf_engine::net::AppFilter{} : srf_engine::net::app_named(here), maps, mine, as, [said, stop](double progress, const std::string& stage) {
+        const QString text = QString("%1 %2 % · %3").arg(QObject::tr("srf-map.merge.merging")).arg(std::lround(100.0 * progress)).arg(QString::fromStdString(stage));
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [said, text] { if (said) said->setText(text); }, Qt::QueuedConnection);
+        return !*stop;
+      }));
+    }, [=, this](std::optional<QString> done, const std::string& error) {
+      if (!done) {
+        status->setText(QObject::tr("srf-map.merge.not_merged_2").arg(QString::fromStdString(error)));
+        start->setEnabled(true);
+        return;
+      }
+      if (map_combo_->findData(as) < 0) map_combo_->addItem(as, as);
+      map_combo_->setCurrentIndex(map_combo_->findData(as));
+      status->setText(*done);
+      srf_viz::qt::say(cancel, "srf-map.merge.close");
+      status_label_->setText(QObject::tr("srf-map.merge.merged_2").arg(as));
+    });
+  });
+  dialog->open();
 }
 
 void MapsPlugin::open_copy_dialog() {

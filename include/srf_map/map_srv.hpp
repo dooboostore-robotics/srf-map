@@ -61,4 +61,7 @@ struct PutMapFileResponse {
   std::string message;
 };
 
+// 저장된 지도 여럿 → 새 지도 하나 (srf_cartographer::MapMergeNode 가 하고 화면이 부른다). goal · feedback · result 는 srf_engine::msgs::String 의 JSON: map_merge_node.hpp
+inline constexpr const char* MAP_MERGE_ACTION = "map_merge";
+
 }  // namespace srf_map

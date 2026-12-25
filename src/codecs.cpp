@@ -3,10 +3,13 @@
 
 #include "srf_map/codecs.hpp"
 
+#include <any>
 #include <cstdint>
 #include <mutex>
+#include <utility>
 #include <vector>
 
+#include "srf_engine/msgs.hpp"
 #include "srf_engine/net/rpc.hpp"
 #include "srf_engine/net/rpc_codec.hpp"
 #include "srf_map/map_srv.hpp"
@@ -124,6 +127,19 @@ void register_codecs() {
           value.result = r.u8() != 0, value.message = r.str();
           return true;
         });
+    const auto encode = [](const std::any& value) -> std::vector<std::uint8_t> {
+      const auto* text = std::any_cast<srf_engine::msgs::String>(&value);
+      if (text == nullptr) return {};
+      srf_engine::net::RpcWriter w;
+      w.str(text->data);
+      return std::move(w.data);
+    };
+    const auto decode = [](const std::uint8_t* data, std::size_t size) -> std::any {
+      srf_engine::net::RpcReader r(data, size);
+      srf_engine::msgs::String text{r.str()};
+      return r.ok() ? std::any(std::move(text)) : std::any{};
+    };
+    srf_engine::net::register_action_codec({MAP_MERGE_ACTION, encode, decode, encode, decode, encode, decode});
   });
 }
 

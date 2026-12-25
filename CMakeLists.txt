@@ -69,6 +69,7 @@ if(SRF_MAP_BUILD_TESTS)
     ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
   target_include_directories(srf_map_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/viz/core)
   target_link_libraries(srf_map_tests PRIVATE srf_map::srf_map)
+  srf_engine_translations(srf_map_tests)  # viz/core 의 머리 파일을 시험한다
   target_compile_options(srf_map_tests PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME srf_map_tests COMMAND srf_map_tests)
 endif()

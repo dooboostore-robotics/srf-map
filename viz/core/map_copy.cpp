@@ -13,11 +13,11 @@ void copy_map_files(srf_engine::Context& context, const srf_engine::net::AppFilt
   for (const std::string file : {"map.yaml", "map.pgm", "map.id", "markers.yaml", "surface.ply", "splats.ply", "slam_state.bin", "keyframe_clouds.bin"}) {
     auto got = context.services().call<srf_map::GetMapFileRequest, srf_map::GetMapFileResponse>("map_catalog/get_map_file", {name, file}, from);
     if (!got.result) {
-      if (file == "map.yaml" || file == "map.pgm") throw std::runtime_error(srf_viz::i18n::text("cannot read %s: %s", file.c_str(), got.message.c_str()));
+      if (file == "map.yaml" || file == "map.pgm") throw std::runtime_error(srf_viz::i18n::text("srf-map.map_copy.cannot_read", file.c_str(), got.message.c_str()));
       continue;
     }
     const auto put = context.services().call<srf_map::PutMapFileRequest, srf_map::PutMapFileResponse>("map_catalog/put_map_file", {as, file, std::move(got.data)}, to);
-    if (!put.result) throw std::runtime_error(srf_viz::i18n::text("cannot write %s: %s", file.c_str(), put.message.c_str()));
+    if (!put.result) throw std::runtime_error(srf_viz::i18n::text("srf-map.map_copy.cannot_write", file.c_str(), put.message.c_str()));
   }
 }
 

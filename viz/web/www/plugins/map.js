@@ -168,7 +168,7 @@ function initMapPicker() {
   const box = document.createElement('div');
   const title = document.createElement('div');
   title.className = 'view-map-title';
-  title.textContent = tr('Floor map: one for all checked robots');
+  title.textContent = tr('srf-map.map.floor_map_one_for_all');
   const select = document.createElement('select');
   const note = document.createElement('div');
   note.className = 'view-map-note';
@@ -199,10 +199,10 @@ function initMapPicker() {
     const sig = JSON.stringify([robots.map(label), [...groups.entries()].map(([k, g]) => [k, g.robots]), pick]);
     if (sig === signature) return apply();
     signature = sig;
-    select.replaceChildren(new Option(tr('Each robot\'s own map (drawn over each other)'), 'own'));
+    select.replaceChildren(new Option(tr('srf-map.map.each_robots_own_map_drawn'), 'own'));
     if (common.length) {
       const group = document.createElement('optgroup');
-      group.label = tr('Common: the same map (same origin · id)');
+      group.label = tr('srf-map.map.common_the_same_map_same');
       for (const [key, g] of common) {
         const value = 'map:' + key;
         next.set(value, { kind: 'map', ids: g.ids, robots: g.robots });
@@ -214,7 +214,7 @@ function initMapPicker() {
       const group = document.createElement('optgroup');
       group.label = label(origin);
       next.set('live:' + origin, { kind: 'live', origin, robots: [{ origin }] });
-      group.append(new Option(tr('%s: current map (live)', label(origin)), 'live:' + origin));
+      group.append(new Option(tr('srf-map.map.current_map_live', label(origin)), 'live:' + origin));
       for (const [key, g] of groups) {
         if (commonKeys.has(key)) continue;  // 공통으로 위에 묶였다
         const mine = g.robots.find((r) => r.origin === origin);
@@ -250,24 +250,24 @@ function initMapPicker() {
   let fetched = null, fetching = '';  // { key, grid }
   function apply() {
     const choice = choices.get(select.value) || { kind: 'own' };
-    if (choice.kind === 'own') { host.setMapSource(undefined); note.className = 'view-map-note'; note.textContent = tr('Draws each robot\'s own map. They do not line up if their map coordinates differ'); return; }
-    if (choice.kind === 'live') { host.setMapSource(choice.origin); note.className = 'view-map-note'; note.textContent = tr('The map %s uses now (%s)', label(choice.origin), loaded.get(choice.origin) || tr('SLAM running')); return; }
+    if (choice.kind === 'own') { host.setMapSource(undefined); note.className = 'view-map-note'; note.textContent = tr('srf-map.map.draws_each_robots_own_map'); return; }
+    if (choice.kind === 'live') { host.setMapSource(choice.origin); note.className = 'view-map-note'; note.textContent = tr('srf-map.map.the_map_uses_now', label(choice.origin), loaded.get(choice.origin) || tr('srf-map.map.slam_running')); return; }
     const using = choice.robots.filter((r) => loaded.get(r.origin) === r.name);
     const common = new Set(choice.robots.map((r) => r.origin)).size > 1;
     note.className = common ? 'view-map-note common' : 'view-map-note';
     if (using.length) {
       host.setMapSource(using[0].origin);
-      note.textContent = (common ? `${tr('Common map')} · ` : '') + tr('Robots using this map: %s. Drawn as they see it', using.map((r) => label(r.origin)).join(', '));
+      note.textContent = (common ? `${tr('srf-map.map.common_map')} · ` : '') + tr('srf-map.map.robots_using_this_map_drawn', using.map((r) => label(r.origin)).join(', '));
       return;
     }
     const key = choice.ids?.id || `${choice.robots[0].origin}\t${choice.robots[0].name}`;
     host.setMapSource('static');
-    if (fetched?.key === key) { note.textContent = (common ? `${tr('Common map')} · ` : '') + tr('No robot uses this map. The saved map is drawn'); return; }
+    if (fetched?.key === key) { note.textContent = (common ? `${tr('srf-map.map.common_map')} · ` : '') + tr('srf-map.map.no_robot_uses_this_map'); return; }
     if (fetching === key) return;
     fetching = key;
-    note.textContent = tr('Getting the saved map…');
+    note.textContent = tr('srf-map.map.getting_the_saved_map');
     fetchMap(choice.robots[0]).then((grid) => { fetched = { key, grid }; fetching = ''; apply(); })
-      .catch((error) => { fetching = ''; note.textContent = tr('Cannot get the map: %s', error.message); });
+      .catch((error) => { fetching = ''; note.textContent = tr('srf-map.map.cannot_get_the_map', error.message); });
   }
   setInterval(render, 1500);
 
@@ -286,7 +286,7 @@ function initMapPicker() {
     const choice = choices.get(select.value) || { kind: 'own' };
     // 바닥 지도와 같은가: base = 바닥이 이 로봇의 지도, same = 같은 지도 (origin · id), other = 다른 지도 (좌표가 어긋날 수 있다)
     const tone = choice.kind === 'own' ? '' : select.value === value ? (choice.kind === 'live' ? 'base' : 'same') : 'other';
-    const note = (name ? `${name}${mapIds?.id ? ` · ${short(mapIds.origin)}/${short(mapIds.id)}` : ''}` : `${tr('SLAM running')} (live)`) + (tone === 'other' ? ` · ${tr('another map')}` : '');
+    const note = (name ? `${name}${mapIds?.id ? ` · ${short(mapIds.origin)}/${short(mapIds.id)}` : ''}` : `${tr('srf-map.map.slam_running')} (live)`) + (tone === 'other' ? ` · ${tr('srf-map.map.another_map')}` : '');
     return { note, tone };
   });
 
@@ -295,7 +295,7 @@ function initMapPicker() {
     let bytes = null, yaml = '', offset = 0;
     for (;;) {
       const part = await host.rpc('map/image', { name, offset }, 15000, origin);
-      if (!part.ok) throw new Error(part.message || tr('not there'));
+      if (!part.ok) throw new Error(part.message || tr('srf-map.map.not_there'));
       if (part.yaml) yaml = part.yaml;
       if (!bytes) bytes = new Uint8Array(part.total);
       const chunk = Uint8Array.from(atob(part.pgm || ''), (c) => c.charCodeAt(0));
@@ -317,7 +317,7 @@ function initMapPicker() {
       while (at < bytes.length && !/\s/.test(String.fromCharCode(bytes[at]))) text += String.fromCharCode(bytes[at++]);
       return text;
     };
-    if (token() !== 'P5') throw new Error(tr('map.pgm is not P5'));
+    if (token() !== 'P5') throw new Error(tr('srf-map.map.map_pgm_is_not_p5'));
     const width = Number(token()), height = Number(token());
     token();
     at += 1;

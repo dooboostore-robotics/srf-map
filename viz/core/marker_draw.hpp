@@ -79,9 +79,9 @@ inline std::string marker_label(const srf_engine::msgs::MapMarker& m) {
     out += text;
   }
   if (pose == "lying") {
-    out += " " + srf_engine::i18n::text("lying %ld°", std::lround(std::fmod(yaw_of(m.pose.orientation) * 180 / M_PI + 360, 180)));
+    out += " " + srf_engine::i18n::text("srf-map.marker_draw.lying", std::lround(std::fmod(yaw_of(m.pose.orientation) * 180 / M_PI + 360, 180)));
   } else if (pose == "standing") {
-    out += std::string(" ") + srf_engine::i18n::tr("standing");
+    out += std::string(" ") + srf_engine::i18n::tr("srf-map.common.standing");
   }
   return out;
 }

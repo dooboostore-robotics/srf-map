@@ -14,7 +14,7 @@ class MarkersTuiPlugin final : public srf_viz::tui::Plugin {
  public:
   explicit MarkersTuiPlugin(std::string menu_key = "k");
   ~MarkersTuiPlugin() override;
-  [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"markers", srf_viz::tr("Markers · zones")}; }
+  [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"markers", srf_viz::tr("srf-map.markers.markers_zones")}; }
   void install(srf_viz::tui::App& app) override;
 
  private:

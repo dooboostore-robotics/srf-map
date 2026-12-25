@@ -60,8 +60,8 @@ struct SlamConfig {
 
 // 저장할 때의 2D 채우기로 고를 것 {값, 글}: none · surface · (지금이나 설정이 지름이면) 그 지름
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> fill_2d_choices(const SlamConfig::SaveFill& save);
-inline constexpr const char* kFill3dHelp = srf_engine::i18n::tr_later("Fills the holes of the 3D faces made when the map is saved (surface.ply). The faces on the screen now stay (\"Fill holes\" of the 3D map is for those). The settings file stays as it is");
-inline constexpr const char* kFill2dHelp = srf_engine::i18n::tr_later("What to do in the saved 2D map with cells nobody saw. A map drawn from the 3D faces is for looking at: do not let the robot plan on it. The settings file stays as it is");
+inline constexpr const char* kFill3dHelp = srf_engine::i18n::tr_later("srf-map.slam_config.fills_the_holes_of_the");
+inline constexpr const char* kFill2dHelp = srf_engine::i18n::tr_later("srf-map.slam_config.what_to_do_in_the");
 
 // 노드 파라미터 하나 (글) 를 그 App 들에 차례로. 막힌다: 작업 스레드에서. 돌려주는 것 = 거절 · 실패한 까닭 ("" = 다 됐다)
 std::string set_text_parameter(srf_engine::Context& context, const std::vector<srf_engine::net::AppFilter>& to, const std::string& node, const std::string& name, const std::string& value);

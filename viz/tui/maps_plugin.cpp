@@ -17,7 +17,7 @@ void MapsTuiPlugin::install(srf_viz::tui::App& app) {
   MapCatalogModel& model = *model_;
   app.navigator().route("maps", [&app, &model](const srf_viz::core::Params&) { return std::make_unique<MapsPage>(app, model); });
   // "Map" 만 쓰면 지도를 그리는 화면 (srf-viz 의 "g") 과 메뉴에서 구별이 안 된다
-  app.window().main_menu().add<srf_viz::tui::GoMenu>(menu_key_, srf_viz::tr("Map (load · save · delete)"), app.window(), [&app] { return app.navigator().make("maps"); });
+  app.window().main_menu().add<srf_viz::tui::GoMenu>(menu_key_, srf_viz::tr("srf-map.maps.map_load_save_delete"), app.window(), [&app] { return app.navigator().make("maps"); });
 }
 
 }  // namespace srf_map::viz

@@ -14,7 +14,7 @@ class MapsTuiPlugin final : public srf_viz::tui::Plugin {
  public:
   explicit MapsTuiPlugin(std::string menu_key = "b");
   ~MapsTuiPlugin() override;
-  [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"maps", srf_viz::tr("Map")}; }
+  [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"maps", srf_viz::tr("srf-map.common.map")}; }
   void install(srf_viz::tui::App& app) override;
 
  private:

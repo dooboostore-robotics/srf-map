@@ -55,7 +55,7 @@ function propertiesText(properties) {
 }
 
 export function init(host) {
-  const body = host.addPanel(tr('Map markers · zones'));
+  const body = host.addPanel(tr('srf-map.common.map_markers_zones'));
   let data = { markers: [], zones: [] };
   let draft = [];      // 그리는 중인 점들
   let selected = '';   // 선택한 이름
@@ -63,27 +63,27 @@ export function init(host) {
   const hidden = new Set(host.router.getSearchParams().getAll('markersoff'));
   const saveHidden = () => host.router.replaceUpsertSearchParam({ markersoff: [...hidden] });
 
-  const toolRow = row(body, tr('tool'));
+  const toolRow = row(body, tr('srf-map.markers.tool_2'));
   toolRow.textContent = '';
   const tool = select(toolRow, [
-    { value: 'view', label: tr('View') },
-    { value: 'marker', label: tr('Marker (click)') },
-    { value: 'polygon', label: tr('Zone: polygon (click … finish)') },
-    { value: 'box', label: tr('Zone: box (click two corners)') },
-    { value: 'sphere', label: tr('Zone: sphere (click center → radius)') },
+    { value: 'view', label: tr('srf-map.markers.view') },
+    { value: 'marker', label: tr('srf-map.markers.marker_click') },
+    { value: 'polygon', label: tr('srf-map.markers.zone_polygon_click_finish') },
+    { value: 'box', label: tr('srf-map.markers.zone_box_click_two_corners') },
+    { value: 'sphere', label: tr('srf-map.markers.zone_sphere_click_center_radius') },
   ]);
-  const name = input(body, tr('name (same name: changed, empty: automatic)'));
-  const kind = input(body, tr('kind (zone: keepout | speed | info, marker: pick | drop | home …)'));
-  const geometry = input(body, tr('height · size (e.g. z=0.1; yaw=90; size=0.3,0.3,0.2; min_z=0; max_z=2)'));
-  const props = input(body, tr('properties, free (e.g. speed_limit=0.15; category=can; capacity=5)'));
-  const status = row(body, tr('status'));
+  const name = input(body, tr('srf-map.markers.name_same_name_changed_empty'));
+  const kind = input(body, tr('srf-map.markers.kind_zone_keepout_speed_info'));
+  const geometry = input(body, tr('srf-map.markers.height_size_e_g_z'));
+  const props = input(body, tr('srf-map.markers.properties_free_e_g_speed'));
+  const status = row(body, tr('srf-map.markers.status'));
   const actions = buttonRow(body);
-  button(actions, tr('Finish zone'), () => finishPolygon(), 'primary');
-  button(actions, tr('Cancel'), () => { draft = []; setLevel(status, tr('cancelled')); });
-  button(actions, tr('Delete selected'), () => removeSelected(), 'danger');
-  button(actions, tr('Save to the map'), async () => {
+  button(actions, tr('srf-map.markers.finish_zone'), () => finishPolygon(), 'primary');
+  button(actions, tr('srf-map.common.cancel'), () => { draft = []; setLevel(status, tr('srf-map.markers.cancelled')); });
+  button(actions, tr('srf-map.markers.delete_selected'), () => removeSelected(), 'danger');
+  button(actions, tr('srf-map.markers.save_to_the_map'), async () => {
     const result = await host.rpc('markers/save', {}).catch((error) => ({ ok: false, error }));
-    setLevel(status, result.ok ? tr('saved (markers.yaml of the current map)') : tr('Not saved. Load a map first'), result.ok ? 'ok' : 'bad');
+    setLevel(status, result.ok ? tr('srf-map.markers.saved_markers_yaml_of_the') : tr('srf-map.markers.not_saved_load_a_map'), result.ok ? 'ok' : 'bad');
   });
   const list = element('div', 'marker-list');
   body.append(list);
@@ -105,36 +105,36 @@ export function init(host) {
   };
   const send = async (payload, message) => {
     const result = await host.rpc('markers/upsert', payload).catch((error) => ({ ok: false, error }));
-    setLevel(status, result.ok ? message : tr('failed: %s', result.error?.message || ''), result.ok ? 'ok' : 'bad');
+    setLevel(status, result.ok ? message : tr('srf-map.common.failed_2', result.error?.message || ''), result.ok ? 'ok' : 'bad');
   };
 
   function finishPolygon() {
     if (tool.value !== 'polygon' || draft.length < 3) {
-      setLevel(status, tr('A polygon needs at least 3 points'), 'warn');
+      setLevel(status, tr('srf-map.common.a_polygon_needs_at_least'), 'warn');
       return;
     }
     const o = options();
     const zoneName = name.value.trim() || autoName(kind.value.trim() || 'zone');
     send({ zones: [{ name: zoneName, kind: kind.value.trim() || 'info', shape: 'polygon', polygon: draft,
-      min_z: o.min_z, max_z: o.max_z, properties: o.properties }] }, tr('zone %s', zoneName));
+      min_z: o.min_z, max_z: o.max_z, properties: o.properties }] }, tr('srf-map.markers.zone', zoneName));
     draft = [];
   }
 
   async function removeSelected() {
     if (!selected) {
-      setLevel(status, tr('Click a name in the list first (the check box only shows it on the map)'), 'warn');
+      setLevel(status, tr('srf-map.markers.click_a_name_in_the'), 'warn');
       return;
     }
-    if (!confirm(tr('Delete %s?', selected))) return;  // 체크박스(표시)와 헛갈려 엉뚱한 걸 지웠다
+    if (!confirm(tr('srf-map.common.delete_2', selected))) return;  // 체크박스(표시)와 헛갈려 엉뚱한 걸 지웠다
     const result = await host.rpc('markers/remove', { names: [selected] }).catch(() => ({ ok: false }));
-    setLevel(status, result.ok ? tr('%s: deleted', selected) : tr('not deleted'), result.ok ? 'ok' : 'bad');
+    setLevel(status, result.ok ? tr('srf-map.markers.deleted', selected) : tr('srf-map.common.not_deleted'), result.ok ? 'ok' : 'bad');
     selected = '';
   }
 
   tool.addEventListener('change', () => {
     draft = [];
     host.captureMapClick(tool.value === 'view' ? null : onClick);
-    setLevel(status, tool.value === 'view' ? tr('View') : tr('Click the map'));
+    setLevel(status, tool.value === 'view' ? tr('srf-map.markers.view') : tr('srf-map.markers.click_the_map'));
   });
 
   function onClick(world) {
@@ -145,14 +145,14 @@ export function init(host) {
       const s = o.size;
       send({ markers: [{ name: markerName, kind: k || 'waypoint',
         pose: { position: { x: world.x, y: world.y, z: o.z }, orientation: quatOfYaw(o.yaw) },
-        scale: { x: s[0] || 0, y: s[1] || 0, z: s[2] || 0 }, properties: o.properties }] }, tr('marker %s', markerName));
+        scale: { x: s[0] || 0, y: s[1] || 0, z: s[2] || 0 }, properties: o.properties }] }, tr('srf-map.markers.marker_2', markerName));
     } else if (tool.value === 'polygon') {
       draft.push({ x: world.x, y: world.y });
-      setLevel(status, tr('points: %s. Finish with "Finish zone"', draft.length));
+      setLevel(status, tr('srf-map.markers.points_finish_with_finish_zone', draft.length));
     } else if (tool.value === 'box' || tool.value === 'sphere') {
       draft.push({ x: world.x, y: world.y });
       if (draft.length < 2) {
-        setLevel(status, tool.value === 'box' ? tr('Click the opposite corner') : tr('Click the edge of the radius'));
+        setLevel(status, tool.value === 'box' ? tr('srf-map.markers.click_the_opposite_corner') : tr('srf-map.markers.click_the_edge_of_the'));
         return;
       }
       const [a, b] = draft;
@@ -164,7 +164,7 @@ export function init(host) {
             size: { x: Math.abs(b.x - a.x), y: Math.abs(b.y - a.y), z: height } }
         : { shape: 'sphere', pose: { position: { x: a.x, y: a.y, z: o.z }, orientation: quatOfYaw(0) },
             size: { x: Math.hypot(b.x - a.x, b.y - a.y), y: 0, z: 0 } };
-      send({ zones: [{ name: zoneName, kind: k || 'info', properties: o.properties, ...zone }] }, tr('zone %s', zoneName));
+      send({ zones: [{ name: zoneName, kind: k || 'info', properties: o.properties, ...zone }] }, tr('srf-map.markers.zone', zoneName));
     }
   }
 
@@ -193,13 +193,13 @@ export function init(host) {
       master.type = 'checkbox';
       master.checked = shown === all.length;
       master.indeterminate = shown > 0 && shown < all.length;
-      master.title = tr('Show or hide all');
+      master.title = tr('srf-map.markers.show_or_hide_all');
       master.addEventListener('change', () => {
         for (const key of all) (master.checked ? hidden.delete(key) : hidden.add(key));
         saveHidden();
         renderList();
       });
-      head.append(master, element('span', 'muted', `  ${tr('Shown on the map: %s/%s (all on/off) · click a line to select it', shown, all.length)}`));
+      head.append(master, element('span', 'muted', `  ${tr('srf-map.markers.shown_on_the_map_all_2', shown, all.length)}`));
       list.append(head);
     }
     const add = (item, isZone) => {
@@ -208,7 +208,7 @@ export function init(host) {
       const toggle = document.createElement('input');
       toggle.type = 'checkbox';
       toggle.checked = !hidden.has(key);
-      toggle.title = tr('Show on the map');
+      toggle.title = tr('srf-map.markers.show_on_the_map');
       toggle.addEventListener('click', (event) => event.stopPropagation());  // 줄 선택과 구분
       toggle.addEventListener('change', () => {
         if (toggle.checked) hidden.delete(key); else hidden.add(key);
@@ -218,7 +218,7 @@ export function init(host) {
       line.append(toggle, document.createTextNode(' '));
       const badge = element('span', 'marker-badge', isZone ? item.shape : '●');
       badge.style.color = colorOf(item, 1);
-      const label = element('span', '', ` ${item.name}  ·  ${item.kind}${item.persistent ? '' : `  ${tr('(temporary)')}`}`);
+      const label = element('span', '', ` ${item.name}  ·  ${item.kind}${item.persistent ? '' : `  ${tr('srf-map.common.temporary')}`}`);
       const extra = element('span', 'muted', propertiesText(item.properties) ? `  ${propertiesText(item.properties)}` : '');
       line.append(badge, label, extra);
       line.style.cursor = 'pointer';
@@ -227,7 +227,7 @@ export function init(host) {
     };
     data.zones.forEach((zone) => add(zone, true));
     data.markers.forEach((marker) => add(marker, false));
-    if (!data.zones.length && !data.markers.length) list.append(element('div', 'muted', tr('No markers or zones')));
+    if (!data.zones.length && !data.markers.length) list.append(element('div', 'muted', tr('srf-map.markers.no_markers_or_zones')));
   }
 
   // 로봇마다 자기 마커 · 구역 (지도가 달라질 수 있다). 패널 (목록 · 편집) 은 보는 로봇 것, 2D · 3D 는 그리는 로봇 것
@@ -253,7 +253,7 @@ export function init(host) {
 
   host.addOverlay({
     key: 'map_zones', topics: ['map_markers'],
-    label: tr('Map zones'),
+    label: tr('srf-map.markers.map_zones'),
     draw2d(ctx, { worldToScreen, scale }) {
       for (const zone of drawData().zones) {
         if (hidden.has(`z:${zone.name}`)) continue;
@@ -351,7 +351,7 @@ export function init(host) {
   });
   host.addOverlay({
     key: 'map_markers', topics: ['map_markers'],
-    label: tr('Map markers'),
+    label: tr('srf-map.markers.map_markers'),
     draw2d(ctx, { worldToScreen, scale }) {
       for (const marker of drawData().markers) {
         if (hidden.has(`m:${marker.name}`)) continue;
@@ -391,7 +391,7 @@ export function init(host) {
         ctx.fillStyle = '#e8eef8';
         ctx.font = '12px system-ui';
         const z = marker.pose.position.z ? ` z${marker.pose.position.z.toFixed(2)}` : '';
-        const how = pose === 'lying' ? ` ${tr('lying %s°', Math.round(((yaw * 180) / Math.PI + 360) % 180))}` : pose === 'standing' ? ` ${tr('standing')}` : '';
+        const how = pose === 'lying' ? ` ${tr('srf-map.markers.lying', Math.round(((yaw * 180) / Math.PI + 360) % 180))}` : pose === 'standing' ? ` ${tr('srf-map.common.standing')}` : '';
         // 종류 (properties.class — 확인해 적은 것) · lock on (properties.locked) 도 라벨에
         const klass = marker.properties?.class ? ` ${marker.properties.class}` : '';
         const lock = marker.properties?.locked === 'yes' ? '🔒 ' : '';

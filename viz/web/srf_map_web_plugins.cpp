@@ -43,7 +43,7 @@ void MapWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   });
 }
 
-MarkersWebPlugin::MarkersWebPlugin() : VizWebPlugin({"markers", srf_viz::i18n::tr_later("Map markers · zones"), "/plugins/markers.js"}) {}
+MarkersWebPlugin::MarkersWebPlugin() : VizWebPlugin({"markers", srf_viz::i18n::english("srf-map.common.map_markers_zones"), "/plugins/markers.js"}) {}
 
 void MarkersWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_www(SRF_MAP_VIZ_WEB_WWW);
@@ -221,7 +221,7 @@ void add_slam_config(srf_viz::web::VizWebHost& host) {
   });
 }
 
-MapsWebPlugin::MapsWebPlugin() : VizWebPlugin({"maps", srf_viz::i18n::tr_later("Map"), "/plugins/maps.js"}) {}
+MapsWebPlugin::MapsWebPlugin() : VizWebPlugin({"maps", srf_viz::i18n::english("srf-map.common.map"), "/plugins/maps.js"}) {}
 
 void MapsWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   add_map_catalog(host);

@@ -43,9 +43,9 @@ inline std::optional<bool> saved_mesh(const std::string& map_list, const std::st
 // 구멍 채우기 칸 (규칙: srf_viz core/fill_choice.hpp) = 메시를 내는 노드 (토픽 이름의 '/' 앞) 의 fill_holes — 웹 map_surface.js 와 같다
 inline constexpr const char* kFillParameter = "fill_holes";
 inline constexpr const char* kFillInitial = "fill_holes_initial";  // 그 노드가 켜질 때의 값 (설정 파일)
-inline constexpr const char* kFillHelp = srf_engine::i18n::tr_later("Changes fill_holes of the reconstruction node, for the faces being built. Saved files and the 2D map stay as they are (filling for a save: Map panel)");
-inline constexpr const char* kLoadedFillHelp = srf_engine::i18n::tr_later("Closes the holes left in the saved faces up to this diameter, on this screen only. The file and the robot stay as they are. Holes with more than 1000 edges around them stay. To fill all of them, choose it when saving (Map panel)");
-inline constexpr const char* kSplatsFillHelp = srf_engine::i18n::tr_later("Changes fill_holes of the splat node: fills the holes of the splats that get saved (splats.ply). Separate from the settings of the 3D faces and the 2D map");
+inline constexpr const char* kFillHelp = srf_engine::i18n::tr_later("srf-map.common.changes_fill_holes_of_the");
+inline constexpr const char* kLoadedFillHelp = srf_engine::i18n::tr_later("srf-map.common.closes_the_holes_left_in");
+inline constexpr const char* kSplatsFillHelp = srf_engine::i18n::tr_later("srf-map.common.changes_fill_holes_of_the_2");
 // 스플랫을 얼마나 만들었나 = 그 노드의 진단 (diagnostics) 의 글 ("building: 35 % · ~4 min"). 1 초마다 온다 — 웹 map_surface.js 와 같다
 inline std::string splats_status(const std::string& splats_node) { return splats_node + ": splats"; }
 //   만드는 중이거나 탈이 났을 때 (level > 0: 멈췄다 · 맞는 사진이 없다 …) 만 보인다: 불러온 스플랫이 떠 있는데 "사진을 기다린다" 가 나오면 안 온 것처럼 읽힌다
@@ -53,12 +53,12 @@ inline bool shows_splats(int level, const std::string& message) { return level >
 // 그 글 "무엇: 자세한 것" 의 앞부분을 화면의 언어로 — 웹 map_surface.js 와 같다
 inline std::string status_text(const std::string& message) {
   using srf_engine::i18n::tr_later;
-  static constexpr const char* kHeads[] = {tr_later("building"), tr_later("stopped"), tr_later("no photo fits"), tr_later("now on the cpu"), tr_later("the GPU failed, the map until then is lost"), tr_later("the GPU failed, building the map again")};
+  static constexpr const char* kHeads[] = {tr_later("srf-map.map3d_topics.building"), tr_later("srf-map.map3d_topics.stopped"), tr_later("srf-map.map3d_topics.no_photo_fits"), tr_later("srf-map.map3d_topics.now_on_the_cpu"), tr_later("srf-map.map3d_topics.the_gpu_failed_the_map"), tr_later("srf-map.map3d_topics.the_gpu_failed_building_the")};
   const auto end = message.find(": ");
-  for (const char* head : kHeads) if (message.substr(0, end) == head) return srf_engine::i18n::tr(head) + (end == std::string::npos ? std::string() : message.substr(end));
+  for (const char* head : kHeads) if (message.substr(0, end) == srf_engine::i18n::english(head)) return srf_engine::i18n::tr(head) + (end == std::string::npos ? std::string() : message.substr(end));
   return message;
 }
-inline constexpr const char* kSplatsProgressHelp = srf_engine::i18n::tr_later("Saving the map keeps the splats made so far (no need to wait for the end)");
+inline constexpr const char* kSplatsProgressHelp = srf_engine::i18n::tr_later("srf-map.common.saving_the_map_keeps_the");
 inline std::string mesh_node(const std::string& mesh_topic) {
   const auto slash = mesh_topic.rfind('/');
   return slash == std::string::npos ? std::string() : mesh_topic.substr(0, slash);
@@ -66,11 +66,11 @@ inline std::string mesh_node(const std::string& mesh_topic) {
 
 // 지금 쌓는 3D 지도의 탈 = 재구성 노드 (mesh_node) 의 진단의 글 ("now on the cpu: 까닭"): level > 0 일 때만 보인다
 inline constexpr const char* kLiveStatus = ": 3D map";
-inline constexpr const char* kLiveStatusHelp = srf_engine::i18n::tr_later("Diagnostics of the node that builds the 3D map");
+inline constexpr const char* kLiveStatusHelp = srf_engine::i18n::tr_later("srf-map.common.diagnostics_of_the_node_that");
 
 // 면이 없을 때 화면에 적는 까닭 — 웹 map_surface.js 와 같다
-inline constexpr const char* kNoMesh = srf_engine::i18n::tr_later("This map has no faces. Turn on map_surface_topic (or map_mesh_memory_mb) of cartographer and save it again");
+inline constexpr const char* kNoMesh = srf_engine::i18n::tr_later("srf-map.common.this_map_has_no_faces");
 
-inline constexpr const char* kNoSplats = srf_engine::i18n::tr_later("This map has no splats. Turn on the splat node and splats_save_service of map_saver, then save (splats.ply)");
+inline constexpr const char* kNoSplats = srf_engine::i18n::tr_later("srf-map.common.this_map_has_no_splats");
 
 }  // namespace srf_map::viz

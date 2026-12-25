@@ -7,13 +7,13 @@ import { SplatCloud, drawSplats } from '../splats3d.js';
 import { FillChoice, diameterOf, fillControl } from './fill_choice.js';
 import { element, pointStyle } from './util.js';
 
-const NO_MESH = tr('This map has no faces. Turn on map_surface_topic (or map_mesh_memory_mb) of cartographer and save it again');
-const NO_WEBGL = tr('This browser has no WebGL, so faces are drawn as points. Turn on graphics acceleration in the browser');
-const NO_SPLATS = tr('This map has no splats. Turn on the splat node and splats_save_service of map_saver, then save (splats.ply)');
-const NO_WEBGL2 = tr('This browser has no WebGL 2, so splats are drawn as points');
-const SPLATS_FILL_HELP = tr('Changes fill_holes of the splat node: fills the holes of the splats that get saved (splats.ply). Separate from the settings of the 3D faces and the 2D map');
-const FILL_HELP = tr('Changes fill_holes of the reconstruction node, for the faces being built. Saved files and the 2D map stay as they are (filling for a save: Map panel)');
-const LOADED_FILL_HELP = tr('Closes the holes left in the saved faces up to this diameter, on this screen only. The file and the robot stay as they are. Holes with more than 1000 edges around them stay. To fill all of them, choose it when saving (Map panel)');
+const NO_MESH = tr('srf-map.common.this_map_has_no_faces');
+const NO_WEBGL = tr('srf-map.map_surface.this_browser_has_no_webgl');
+const NO_SPLATS = tr('srf-map.common.this_map_has_no_splats');
+const NO_WEBGL2 = tr('srf-map.map_surface.this_browser_has_no_webgl_2');
+const SPLATS_FILL_HELP = tr('srf-map.common.changes_fill_holes_of_the_2');
+const FILL_HELP = tr('srf-map.common.changes_fill_holes_of_the');
+const LOADED_FILL_HELP = tr('srf-map.common.closes_the_holes_left_in');
 let host = null;
 let look = null;    // 그리는 모양: Points · Boxes · Voxels · Mesh · Splats, 상자 한 변 · 최소 점 수
 let points = null;  // 고른 점 토픽
@@ -101,13 +101,13 @@ function takeSplats(message, origin = '') {
   if (!clouds.has(origin)) clouds.set(origin, new SplatCloud());
   clouds.get(origin).apply(message);
 }
-const receiving = (what, topic, origin) => { const text = host.receivingText(topic, origin); return text && tr('receiving %s (%s)', what, text); };
+const receiving = (what, topic, origin) => { const text = host.receivingText(topic, origin); return text && tr('srf-map.map_surface.receiving', what, text); };
 // 불러온 스플랫을 그렸나. 다 오기 전에는 점으로 보이고 몇 % 인지 적는다
 function drawLoadedSplats(ctx, info, origin) {
   const cloud = clouds.get(origin), total = splatCounts.get(origin);
   let ready = false;
   try { ready = Boolean(cloud?.ready()); } catch (error) { cloud.clear(); cloud.wrong = error.message; }
-  if (origin === (host.reference() ?? '') || clouds.size < 2) look.tell(cloud?.wrong ? tr('cannot read the splats: %s', cloud.wrong) : cloud?.failed ? '' : receiving(tr('splats'), splatTopic.topic, origin) || (total === 0 || ready || cloud?.empty ? '' : tr('receiving splats …')));
+  if (origin === (host.reference() ?? '') || clouds.size < 2) look.tell(cloud?.wrong ? tr('srf-map.map_surface.cannot_read_the_splats', cloud.wrong) : cloud?.failed ? '' : receiving(tr('srf-map.map_surface.splats_2'), splatTopic.topic, origin) || (total === 0 || ready || cloud?.empty ? '' : tr('srf-map.map_surface.receiving_splats_2')));
   const frame = ready && host.frameTransform(cloud.frame);
   if (frame) drawSplats(ctx, cloud, info, { frame });
   return Boolean(frame);
@@ -122,7 +122,7 @@ function nodeFill(parent, label, help, node, late = () => false) {
   const show = () => { control.line.hidden = !fill.value; control.render(fill, error); };
   const failures = (replies) => replies.map(({ origin, value, error: failed }) => {
     const result = value?.results?.[0];
-    return result?.successful ? '' : `${host.appLabel(origin) || 'robot'}: ${failed?.message || result?.reason || tr('no answer')}`;
+    return result?.successful ? '' : `${host.appLabel(origin) || 'robot'}: ${failed?.message || result?.reason || tr('srf-map.common.no_answer')}`;
   }).filter(Boolean).join(' · ');
   const change = (value) => ({ node: node(), parameters: { fill_holes: value } });
   async function read() {
@@ -170,7 +170,7 @@ function nodeFill(parent, label, help, node, late = () => false) {
 const nameOf = (origin) => String(origin ?? '').split('#')[0];
 const loadedFill = (origin) => diameterOf(host.router.getSearchParams().get('fill.' + nameOf(origin)) ?? '').value;  // 없으면 저장된 그대로
 function loadedFillChooser(parent) {
-  const control = fillControl(parent, tr('Fill holes of the loaded map'), LOADED_FILL_HELP, (value) => { host.router.replaceUpsertSearchParam({ ['fill.' + nameOf(host.reference())]: value === 'none' ? [] : [value] }); show(); });
+  const control = fillControl(parent, tr('srf-map.map_surface.fill_holes_of_the_loaded'), LOADED_FILL_HELP, (value) => { host.router.replaceUpsertSearchParam({ ['fill.' + nameOf(host.reference())]: value === 'none' ? [] : [value] }); show(); });
   const loaded = new FillChoice();
   loaded.full = false;
   const show = () => {
@@ -178,7 +178,7 @@ function loadedFillChooser(parent) {
     const mesh = (meshes.get(host.reference() ?? '') ?? meshes.get(''))?.[1];
     loaded.value = loadedFill(host.reference()) ?? 'none';
     control.line.hidden = !hasLoadedFaces();
-    control.render(loaded, loaded.value === 'none' || !mesh?.triangles ? '' : mesh.holes === null ? tr('filling') : tr('%s filled', mesh.holes));
+    control.render(loaded, loaded.value === 'none' || !mesh?.triangles ? '' : mesh.holes === null ? tr('srf-map.map_surface.filling') : tr('srf-map.map_surface.filled_2', mesh.holes));
   };
   window.addEventListener('app-reference', () => { control.reset(); show(); });
   setInterval(show, 500);
@@ -209,7 +209,7 @@ function draw3d(ctx, info, part) {
   const origin = info.app ?? '';
   sync(origin);
   if (since && !part && !asked.has(origin)) { pairOf(origin)[0].waitWhole(); getMesh(origin); }
-  if (since && part && origin === (host.reference() ?? '')) look.tell(receiving(tr('loaded faces'), faces[1].topic, origin));
+  if (since && part && origin === (host.reference() ?? '')) look.tell(receiving(tr('srf-map.map_surface.loaded_faces_2'), faces[1].topic, origin));
   const mesh = look.style === 'Mesh' && meshes.get(origin)?.[part];
   if (mesh && mesh.triangles) {
     const at = host.frameTransform(mesh.frame);
@@ -258,30 +258,30 @@ function draw3d(ctx, info, part) {
 
 export function init(viewerHost, options = {}) {
   host = viewerHost;
-  const controls = element('span', '', `${tr('3D map')} `);
+  const controls = element('span', '', `${tr('srf-map.common.3d_map')} `);
   controls.style.cssText = 'display:inline-flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px';
   look = pointStyle(controls, 'surface', ['Points', 'Boxes', 'Voxels', 'Mesh', 'Splats']);
   const holes = element('span');
   controls.append(holes);
   const topics = element('details'), box = element('div', 'view-map-note');
-  topics.append(element('summary', '', tr('Topics')), box);
+  topics.append(element('summary', '', tr('srf-map.map_surface.topics')), box);
   box.style.cssText = 'width:min(360px, 80vw);padding:6px 0';
   controls.append(topics);
   const pick = (choice) => { const picker = document.createElement('srf-topic-picker'); picker.start(host, choice); box.append(picker); return picker; };
-  points = pick({ label: tr('Points'), type: 'sensor_msgs/PointCloud2', kind: 21, topic: options.points || 'map_surface', key: 'map.points', qos: 'latched', onMessage() {} });
+  points = pick({ label: tr('srf-map.common.points'), type: 'sensor_msgs/PointCloud2', kind: 21, topic: options.points || 'map_surface', key: 'map.points', qos: 'latched', onMessage() {} });
   const mesh = (part, label, topic, key, qos) => pick({ label, type: 'nvblox_msgs/Mesh', kind: 24, topic, key, qos, allOrigins: true, listening: false, watch: true,
     onMessage: (message, origin) => takeMesh(part, message, origin), onChange: () => { forget(part); if (part === 0) restartFill(); } });
-  faces = [mesh(0, tr('Faces'), options.mesh || 'point_cloud_reconstruction/mesh', 'map.mesh', 'keep_all'), mesh(1, tr('Loaded faces'), 'map_mesh_loaded', 'map.mesh_loaded', 'latched')];
-  splatTopic = pick({ label: tr('Loaded splats'), type: 'sensor_msgs/PointCloud2', kind: 21, topic: 'map_splats_loaded', key: 'map.splats', qos: 'latched', allOrigins: true, listening: false, onMessage: takeSplats, onChange: forgetSplats });
+  faces = [mesh(0, tr('srf-map.map_surface.faces'), options.mesh || 'point_cloud_reconstruction/mesh', 'map.mesh', 'keep_all'), mesh(1, tr('srf-map.map_surface.loaded_faces'), 'map_mesh_loaded', 'map.mesh_loaded', 'latched')];
+  splatTopic = pick({ label: tr('srf-map.map_surface.loaded_splats'), type: 'sensor_msgs/PointCloud2', kind: 21, topic: 'map_splats_loaded', key: 'map.splats', qos: 'latched', allOrigins: true, listening: false, onMessage: takeSplats, onChange: forgetSplats });
   splatTopic.on = false;
   host.addSceneControl(controls, '3d');
   const liveNode = () => faces[0].topic.slice(0, Math.max(0, faces[0].topic.lastIndexOf('/')));
-  restartFill = nodeFill(holes, tr('Fill holes'), FILL_HELP, liveNode, () => faces[0].available === true);
-  nodeStatus(holes, '3D map', tr('3D map'), tr('Diagnostics of the node that builds the 3D map'), liveNode);
+  restartFill = nodeFill(holes, tr('srf-map.map_surface.fill_holes'), FILL_HELP, liveNode, () => faces[0].available === true);
+  nodeStatus(holes, '3D map', tr('srf-map.common.3d_map'), tr('srf-map.common.diagnostics_of_the_node_that'), liveNode);
   loadedFillChooser(holes);
-  nodeFill(holes, tr('Fill holes of the splats'), SPLATS_FILL_HELP, () => options.splats || 'gaussian_splatting');
-  nodeStatus(holes, 'splats', tr('Splats'), tr('Saving the map keeps the splats made so far (no need to wait for the end)'), () => options.splats || 'gaussian_splatting');
+  nodeFill(holes, tr('srf-map.map_surface.fill_holes_of_the_splats'), SPLATS_FILL_HELP, () => options.splats || 'gaussian_splatting');
+  nodeStatus(holes, 'splats', tr('srf-map.map_surface.splats'), tr('srf-map.common.saving_the_map_keeps_the'), () => options.splats || 'gaussian_splatting');
   // 둘을 따로 켜고 끈다 (불러온 지도 위에서 지금 보는 것이 겹쳐 안 보일 때) — 화면 위 단추줄 (tool) 에도 둔다
-  host.addOverlay({ key: 'map_surface', topics: ['map_surface'], label: tr('Map surface, live (being built)'), tool: tr('Live 3D'), color: '#d78c3c', order: 20, mapLayer: true, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 0) });
-  host.addOverlay({ key: 'map_surface_loaded', topics: ['map_surface_loaded'], label: tr('Map surface, loaded (saved map)'), tool: tr('Loaded 3D'), color: '#8c8c8c', order: 19, mapLayer: true, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 1) });
+  host.addOverlay({ key: 'map_surface', topics: ['map_surface'], label: tr('srf-map.map_surface.map_surface_live_being_built'), tool: tr('srf-map.map_surface.live_3d'), color: '#d78c3c', order: 20, mapLayer: true, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 0) });
+  host.addOverlay({ key: 'map_surface_loaded', topics: ['map_surface_loaded'], label: tr('srf-map.map_surface.map_surface_loaded_saved_map'), tool: tr('srf-map.map_surface.loaded_3d'), color: '#8c8c8c', order: 19, mapLayer: true, draw2d() {}, draw3d: (ctx, info) => draw3d(ctx, info, 1) });
 }

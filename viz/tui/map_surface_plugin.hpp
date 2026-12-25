@@ -11,7 +11,7 @@ namespace srf_map::viz {
 class MapSurfaceTuiPlugin final : public srf_viz::tui::Plugin {
  public:
   explicit MapSurfaceTuiPlugin(Map3dTopics topics = {}, std::string menu_key = "3");
-  [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"map_surface", srf_viz::tr("3D map")}; }
+  [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"map_surface", srf_viz::tr("srf-map.common.3d_map")}; }
   void install(srf_viz::tui::App& app) override;
 
  private:

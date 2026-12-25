@@ -50,7 +50,7 @@ std::vector<MapEntry> MapCatalogModel::maps() const { return map_entries(text_of
 Task<Unit> MapCatalogModel::load(std::string name) {
   return call<srf_map::LoadMapRequest, srf_map::LoadMapResponse>(
       bus_, "map_catalog/load_map", srf_map::LoadMapRequest{name}, [name](const srf_map::LoadMapResponse& r) {
-        fail_if(r.result != srf_map::LoadMapResponse::RESULT_SUCCESS, srf_viz::i18n::text("Could not load %s (code %d)", name.c_str(), static_cast<int>(r.result)));
+        fail_if(r.result != srf_map::LoadMapResponse::RESULT_SUCCESS, srf_viz::i18n::text("srf-map.map_catalog_model.could_not_load_code", name.c_str(), static_cast<int>(r.result)));
       });
 }
 
@@ -62,13 +62,13 @@ Task<Unit> MapCatalogModel::save(std::string name) {
   srf_map::SaveMapRequest request;
   request.map_url = std::move(name);
   return call<srf_map::SaveMapRequest, srf_map::SaveMapResponse>(bus_, "map_catalog/save_map", request,
-                                                                 [](const srf_map::SaveMapResponse& r) { fail_if(!r.result, srf_viz::tr("The robot could not save it")); });
+                                                                 [](const srf_map::SaveMapResponse& r) { fail_if(!r.result, srf_viz::tr("srf-map.map_catalog_model.the_robot_could_not_save")); });
 }
 
 Task<Unit> MapCatalogModel::remove(std::string name) {
   return call<srf_map::DeleteMapRequest, srf_map::DeleteMapResponse>(
       bus_, "map_catalog/delete_map", srf_map::DeleteMapRequest{name},
-      [](const srf_map::DeleteMapResponse& r) { fail_if(!r.result, r.message.empty() ? std::string(srf_viz::tr("not deleted")) : r.message); });
+      [](const srf_map::DeleteMapResponse& r) { fail_if(!r.result, r.message.empty() ? std::string(srf_viz::tr("srf-map.common.not_deleted")) : r.message); });
 }
 
 }  // namespace srf_map::viz

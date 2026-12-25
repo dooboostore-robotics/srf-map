@@ -224,7 +224,7 @@ struct MarkersPlugin::State {
   msgs::MapMarkers shown;  // 목록에 보이는 것 (화면 스레드만)
 };
 
-MarkersPlugin::MarkersPlugin() : VizPlugin({"markers", srf_viz::i18n::tr_later("Map markers · zones"), "1.0", {"map_markers"}}) {}
+MarkersPlugin::MarkersPlugin() : VizPlugin({"markers", srf_viz::i18n::english("srf-map.common.map_markers_zones"), "1.0", {"map_markers"}}) {}
 MarkersPlugin::~MarkersPlugin() { shutdown(); }
 
 void MarkersPlugin::initialize(VizHost& host) {
@@ -242,13 +242,13 @@ void MarkersPlugin::initialize(VizHost& host) {
       },
       srf_engine::QOS_LATCHED);
 
-  dock_ = new QDockWidget(srf_viz::i18n::tr_later("Map markers · zones"), &host.window());
+  dock_ = new QDockWidget(srf_viz::i18n::english("srf-map.common.map_markers_zones"), &host.window());
   dock_->setObjectName("markersDock");
   auto* panel = new QWidget(dock_);
   auto* box = new QVBoxLayout(panel);
   for (const auto& key : QSettings("srf", "viz").value("markers/hidden").toStringList()) hidden_.insert(key);
   all_ = new QCheckBox(panel);
-  all_->setToolTip(QObject::tr("Show or hide all"));
+  all_->setToolTip(QObject::tr("srf-map.markers.show_or_hide_all"));
   box->addWidget(all_);
   connect(all_, &QCheckBox::clicked, this, [this] {  // 일부만 켜져 있으면 모두 켠다 (web 과 같다)
     bool on = false;
@@ -269,46 +269,46 @@ void MarkersPlugin::initialize(VizHost& host) {
 
   auto* form = new QFormLayout();
   shape_ = new QComboBox(panel);
-  shape_->addItem(QObject::tr("Marker"), "marker");
-  shape_->addItem(QObject::tr("Zone: polygon"), "polygon");
-  shape_->addItem(QObject::tr("Zone: box"), "box");
-  shape_->addItem(QObject::tr("Zone: sphere"), "sphere");
+  shape_->addItem(QObject::tr("srf-map.markers.marker"), "marker");
+  shape_->addItem(QObject::tr("srf-map.markers.zone_polygon"), "polygon");
+  shape_->addItem(QObject::tr("srf-map.markers.zone_box"), "box");
+  shape_->addItem(QObject::tr("srf-map.markers.zone_sphere"), "sphere");
   name_ = new QLineEdit(panel);
-  name_->setPlaceholderText(QObject::tr("same name: changed, empty: automatic"));
+  name_->setPlaceholderText(QObject::tr("srf-map.markers.same_name_changed_empty_automatic"));
   kind_ = new QLineEdit(panel);
-  kind_->setPlaceholderText(QObject::tr("zone: keepout | speed | info, marker: pick | drop | home …"));
+  kind_->setPlaceholderText(QObject::tr("srf-map.markers.zone_keepout_speed_info_marker"));
   position_ = new QLineEdit(panel);
-  position_->setPlaceholderText(QObject::tr("x,y: center of the marker · box · sphere"));
+  position_->setPlaceholderText(QObject::tr("srf-map.markers.x_y_center_of_the"));
   points_ = new QLineEdit(panel);
-  points_->setPlaceholderText(QObject::tr("points of the polygon: x,y x,y x,y"));
+  points_->setPlaceholderText(QObject::tr("srf-map.markers.points_of_the_polygon_x"));
   geometry_ = new QLineEdit(panel);
-  geometry_->setPlaceholderText(QObject::tr("z=0.1; yaw=90; size=0.3,0.3,0.2 (sphere: radius); min_z=0; max_z=2"));
+  geometry_->setPlaceholderText(QObject::tr("srf-map.markers.z_0_1_yaw_90"));
   props_ = new QLineEdit(panel);
   props_->setPlaceholderText("speed_limit=0.15; category=can");
   connect(shape_, &QComboBox::currentIndexChanged, this, [this] {  // 도구를 바꾸면 찍던 점을 버린다
     draft_.clear();
     host_->map_view().update();
-    if (picking_) status_->setText(QObject::tr("Click the map"));
+    if (picking_) status_->setText(QObject::tr("srf-map.markers.click_the_map"));
   });
-  form->addRow(QObject::tr("Tool"), shape_);
-  form->addRow(QObject::tr("Name"), name_);
-  form->addRow(QObject::tr("kind"), kind_);
-  form->addRow(QObject::tr("Position"), position_);
-  form->addRow(QObject::tr("Points"), points_);
-  form->addRow(QObject::tr("Height · size"), geometry_);
-  form->addRow(QObject::tr("Properties"), props_);
+  form->addRow(QObject::tr("srf-map.markers.tool"), shape_);
+  form->addRow(QObject::tr("srf-map.common.name"), name_);
+  form->addRow(QObject::tr("srf-map.markers.kind"), kind_);
+  form->addRow(QObject::tr("srf-map.markers.position"), position_);
+  form->addRow(QObject::tr("srf-map.common.points"), points_);
+  form->addRow(QObject::tr("srf-map.markers.height_size"), geometry_);
+  form->addRow(QObject::tr("srf-map.markers.properties"), props_);
   box->addLayout(form);
 
   auto* buttons = new QHBoxLayout();
-  auto* apply = new QPushButton(QObject::tr("Create / change"), panel);
-  auto* remove = new QPushButton(QObject::tr("Delete selected"), panel);
-  auto* save = new QPushButton(QObject::tr("Save to the map"), panel);
-  pick_ = new QPushButton(QObject::tr("Pick on the map"), panel);
+  auto* apply = new QPushButton(QObject::tr("srf-map.markers.create_change"), panel);
+  auto* remove = new QPushButton(QObject::tr("srf-map.markers.delete_selected"), panel);
+  auto* save = new QPushButton(QObject::tr("srf-map.markers.save_to_the_map"), panel);
+  pick_ = new QPushButton(QObject::tr("srf-map.markers.pick_on_the_map"), panel);
   pick_->setCheckable(true);
-  pick_->setToolTip(QObject::tr("Click the 2D map or the 3D floor to set the points of markers and zones (Esc: stop)"));
+  pick_->setToolTip(QObject::tr("srf-map.markers.click_the_2d_map_or"));
   box->addWidget(pick_);
   connect(pick_, &QPushButton::clicked, this, [this](bool on) {
-    if (on) start_pick(); else stop_pick(QObject::tr("stopped picking"));
+    if (on) start_pick(); else stop_pick(QObject::tr("srf-map.markers.stopped_picking"));
   });
   buttons->addWidget(apply);
   buttons->addWidget(remove);
@@ -319,9 +319,9 @@ void MarkersPlugin::initialize(VizHost& host) {
   connect(save, &QPushButton::clicked, this, [this] {
     try {
       const auto r = host_->model().node().call_service<msgs::String, msgs::Bool>("map_marker/save", msgs::String{""});  // 빈 경로 = 지금 지도의 markers.yaml
-      status_->setText(r.data ? QObject::tr("saved (markers.yaml of the current map)") : QObject::tr("Not saved. Load a map first"));
+      status_->setText(r.data ? QObject::tr("srf-map.markers.saved_markers_yaml_of_the") : QObject::tr("srf-map.markers.not_saved_load_a_map"));
     } catch (const std::exception& e) {
-      status_->setText(QObject::tr("not saved: %1").arg(QString::fromStdString(srf_engine::i18n::local_message(e))));
+      status_->setText(QObject::tr("srf-map.common.not_saved").arg(QString::fromStdString(srf_engine::i18n::local_message(e))));
     }
   });
   status_ = new QLabel("", panel);
@@ -370,20 +370,20 @@ void MarkersPlugin::refresh() {
   const QSignalBlocker block(list_);
   list_->clear();
   const auto line = [](const std::string& name, const std::string& kind, const std::string& what, bool persistent, const std::string& props) {
-    return QString::fromStdString(what + " " + name + "  ·  " + kind + (persistent ? "" : std::string("  ") + srf_viz::tr("(temporary)")) + (props.empty() ? "" : "  " + props));
+    return QString::fromStdString(what + " " + name + "  ·  " + kind + (persistent ? "" : std::string("  ") + srf_viz::tr("srf-map.common.temporary")) + (props.empty() ? "" : "  " + props));
   };
   const auto add = [this](const QString& text, const QString& key, const std::array<int, 3>& rgb) {
     auto* item = new QListWidgetItem(text, list_);
     item->setData(Qt::UserRole, key);
     item->setForeground(QColor(rgb[0], rgb[1], rgb[2]));
-    item->setToolTip(QObject::tr("Checked: shown on the map"));
+    item->setToolTip(QObject::tr("srf-map.markers.checked_shown_on_the_map"));
     item->setCheckState(hidden_.contains(key) ? Qt::Unchecked : Qt::Checked);
   };
   for (const auto& z : state_->shown.zones)
     add(line(z.name, z.kind, z.shape, z.persistent, properties_text(z.properties)), zone_key(z.name), item_color(z.kind, z.properties));
   for (const auto& m : state_->shown.markers)
     add(line(m.name, m.kind, "●", m.persistent, properties_text(m.properties)), marker_key(m.name), item_color(m.kind, m.properties));
-  if (list_->count() == 0) status_->setText(QObject::tr("No markers or zones"));
+  if (list_->count() == 0) status_->setText(QObject::tr("srf-map.markers.no_markers_or_zones"));
   list_->setCurrentRow(keep < list_->count() ? keep : -1);
   hidden_changed();
 }
@@ -404,7 +404,7 @@ void MarkersPlugin::hidden_changed() {
   QSettings("srf", "viz").setValue("markers/hidden", QStringList(hidden_.begin(), hidden_.end()));
   const int total = list_->count();
   all_->setCheckState(shown == total && total > 0 ? Qt::Checked : shown == 0 ? Qt::Unchecked : Qt::PartiallyChecked);
-  all_->setText(QObject::tr("Shown on the map: %1/%2 (all on/off) · click a line to select it").arg(shown).arg(total));
+  all_->setText(QObject::tr("srf-map.markers.shown_on_the_map_all").arg(shown).arg(total));
   host_->map_view().update();
   host_->scene().update();
 }
@@ -424,14 +424,14 @@ void MarkersPlugin::start_pick() {
     if (!guard || round != guard->pick_round_) return;  // 다른 화면에서 이미 찍었거나 새로 건 pick 이 지난 것을 취소했다
     ++guard->pick_round_;
     if (!point) {
-      guard->stop_pick(QObject::tr("stopped picking"));  // Esc
+      guard->stop_pick(QObject::tr("srf-map.markers.stopped_picking"));  // Esc
       return;
     }
     guard->on_pick(*point);
   };
   host_->map_view().pick_point(take);
   host_->scene().pick_point(take);
-  if (draft_.empty()) status_->setText(QObject::tr("Click the map"));
+  if (draft_.empty()) status_->setText(QObject::tr("srf-map.markers.click_the_map"));
 }
 
 void MarkersPlugin::stop_pick(const QString& status) {
@@ -457,10 +457,10 @@ void MarkersPlugin::on_pick(QPointF point) {
     QString points;
     for (const auto& p : draft_) points += (points.isEmpty() ? "" : " ") + xy(p.x(), p.y());
     points_->setText(points);
-    status_->setText(QObject::tr("points: %1. Finish with 'Create / change'").arg(draft_.size()));
+    status_->setText(QObject::tr("srf-map.markers.points_finish_with_create_change").arg(draft_.size()));
   } else if (draft_.empty()) {
     draft_.push_back(point);
-    status_->setText(shape == "box" ? QObject::tr("Click the opposite corner") : QObject::tr("Click the edge of the radius"));
+    status_->setText(shape == "box" ? QObject::tr("srf-map.markers.click_the_opposite_corner") : QObject::tr("srf-map.markers.click_the_edge_of_the"));
   } else {
     const QPointF a = draft_.front();
     draft_.clear();
@@ -529,20 +529,20 @@ bool MarkersPlugin::send_upsert() {
   std::string error;
   const auto request = make_upsert(form, used, error);
   if (!request) {
-    status_->setText(QObject::tr("wrong input: %1").arg(QString::fromStdString(error)));
+    status_->setText(QObject::tr("srf-map.markers.wrong_input").arg(QString::fromStdString(error)));
     return false;
   }
   try {
     const auto r = host_->model().node().call_service<msgs::MapMarkers, msgs::Bool>("map_marker/upsert", *request);
     const std::string& name = request->markers.empty() ? request->zones[0].name : request->markers[0].name;
-    status_->setText(r.data ? QObject::tr("%1: set").arg(QString::fromStdString(name)) : QObject::tr("failed"));
+    status_->setText(r.data ? QObject::tr("srf-map.markers.set").arg(QString::fromStdString(name)) : QObject::tr("srf-map.markers.failed"));
     if (r.data && request->markers.empty() && form.shape == "polygon") {  // 다각형 완료 — 찍던 점을 비운다
       draft_.clear();
       host_->map_view().update();
     }
     return r.data;
   } catch (const std::exception& e) {
-    status_->setText(QObject::tr("failed: %1").arg(QString::fromStdString(srf_engine::i18n::local_message(e))));
+    status_->setText(QObject::tr("srf-map.common.failed").arg(QString::fromStdString(srf_engine::i18n::local_message(e))));
     return false;
   }
 }
@@ -550,15 +550,15 @@ bool MarkersPlugin::send_upsert() {
 void MarkersPlugin::remove_selected() {
   const QString name = name_->text().trimmed();
   if (list_->currentRow() < 0 || name.isEmpty()) {
-    status_->setText(QObject::tr("Select a line in the list first"));
+    status_->setText(QObject::tr("srf-map.markers.select_a_line_in_the"));
     return;
   }
-  if (QMessageBox::question(dock_, QObject::tr("Delete"), QObject::tr("Delete %1?").arg(name)) != QMessageBox::Yes) return;
+  if (QMessageBox::question(dock_, QObject::tr("srf-map.common.delete"), QObject::tr("srf-map.markers.delete").arg(name)) != QMessageBox::Yes) return;
   try {
     const auto r = host_->model().node().call_service<msgs::String, msgs::Bool>("map_marker/remove", msgs::String{name.toStdString() + ","});
-    status_->setText(r.data ? QObject::tr("%1: deleted").arg(name) : QObject::tr("not deleted"));
+    status_->setText(r.data ? QObject::tr("srf-map.common.deleted").arg(name) : QObject::tr("srf-map.common.not_deleted"));
   } catch (const std::exception& e) {
-    status_->setText(QObject::tr("not deleted: %1").arg(QString::fromStdString(srf_engine::i18n::local_message(e))));
+    status_->setText(QObject::tr("srf-map.common.not_deleted_2").arg(QString::fromStdString(srf_engine::i18n::local_message(e))));
   }
 }
 

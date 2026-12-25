@@ -77,7 +77,7 @@ inline std::optional<srf_engine::msgs::MapMarkers> make_upsert(const MarkerForm&
       else if (key == "min_z") min_z = std::stod(value);
       else if (key == "max_z") max_z = std::stod(value);
     } catch (const std::exception&) {
-      error = srf_engine::i18n::text("%s is not a number: %s", key.c_str(), value.c_str());
+      error = srf_engine::i18n::text("srf-map.marker_form.is_not_a_number", key.c_str(), value.c_str());
       return std::nullopt;
     }
   }
@@ -99,13 +99,13 @@ inline std::optional<srf_engine::msgs::MapMarkers> make_upsert(const MarkerForm&
     for (std::string token; in >> token;) {
       const auto xy = detail::parse_xy(token);
       if (!xy) {
-        error = srf_engine::i18n::text("Write points as x,y with a space between them: %s", token.c_str());
+        error = srf_engine::i18n::text("srf-map.marker_form.write_points_as_x_y", token.c_str());
         return std::nullopt;
       }
       zone.polygon.push_back({xy->first, xy->second, 0.0});
     }
     if (zone.polygon.size() < 3) {
-      error = srf_engine::i18n::tr("A polygon needs at least 3 points");
+      error = srf_engine::i18n::tr("srf-map.common.a_polygon_needs_at_least");
       return std::nullopt;
     }
     zone.name = name.empty() ? auto_name(kind.empty() ? "zone" : kind) : name;
@@ -119,7 +119,7 @@ inline std::optional<srf_engine::msgs::MapMarkers> make_upsert(const MarkerForm&
   }
   const auto xy = detail::parse_xy(form.position);
   if (!xy) {
-    error = srf_engine::i18n::tr("Write the position as x,y (e.g. 1.5,-2)");
+    error = srf_engine::i18n::tr("srf-map.marker_form.write_the_position_as_x");
     return std::nullopt;
   }
   const double sx = size.size() > 0 ? size[0] : 0, sy = size.size() > 1 ? size[1] : 0, sz = size.size() > 2 ? size[2] : 0;
@@ -135,7 +135,7 @@ inline std::optional<srf_engine::msgs::MapMarkers> make_upsert(const MarkerForm&
     return out;
   }
   if (form.shape != "box" && form.shape != "sphere") {
-    error = srf_engine::i18n::text("unknown tool: %s", form.shape.c_str());
+    error = srf_engine::i18n::text("srf-map.marker_form.unknown_tool", form.shape.c_str());
     return std::nullopt;
   }
   MapZone zone;

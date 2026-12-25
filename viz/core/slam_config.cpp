@@ -28,7 +28,7 @@ constexpr auto kParameters = std::chrono::seconds(5);  // 다른 화면이 바�
 constexpr auto kSaid = std::chrono::seconds(3);        // 진단은 1 초마다 온다
 
 // SLAM 노드 = 이 토픽들을 내는 노드 (보이는 차례)
-constexpr std::array<std::pair<const char*, const char*>, 3> kRoles{{{"odom", srf_viz::i18n::tr_later("Localization")}, {"slam_status", "SLAM"}, {"map_surface", srf_viz::i18n::tr_later("3D map")}}};
+constexpr std::array<std::pair<const char*, const char*>, 3> kRoles{{{"odom", srf_viz::i18n::tr_later("srf-map.slam_config.localization")}, {"slam_status", "SLAM"}, {"map_surface", srf_viz::i18n::tr_later("srf-map.common.3d_map")}}};
 
 std::vector<std::pair<std::string, std::string>> slam_nodes(const Json& endpoints) {  // {노드, 하는 일}
   std::vector<std::pair<std::string, std::string>> out;
@@ -229,41 +229,41 @@ Json SlamConfig::json() const {
 
 std::vector<SlamConfig::Row> SlamConfig::rows() const {
   using Kind = Row::Kind;
-  if (nodes.empty()) return {{Kind::Title, srf_viz::tr("This app has no SLAM node"), {}, false}};
-  std::vector<Row> out{{Kind::Title, srf_viz::tr("Setup in use"), started ? "" : srf_viz::tr("not started"), !started}};
+  if (nodes.empty()) return {{Kind::Title, srf_viz::tr("srf-map.slam_config.this_app_has_no_slam"), {}, false}};
+  std::vector<Row> out{{Kind::Title, srf_viz::tr("srf-map.slam_config.setup_in_use"), started ? "" : srf_viz::tr("srf-map.slam_config.not_started"), !started}};
   const auto list = [&](const char* head, const std::vector<Topic>& topics) {
     std::string rest;
     if (!topics.empty()) out.push_back({Kind::Note, head, {}, false});
     for (const auto& topic : topics) {
       if (topic.minor) {
-        rest += (rest.empty() ? std::string(srf_viz::tr("others")) + ": " : " · ") + topic.name;
+        rest += (rest.empty() ? std::string(srf_viz::tr("srf-map.slam_config.others")) + ": " : " · ") + topic.name;
         continue;
       }
       char hz[32] = "";
       if (topic.hz) std::snprintf(hz, sizeof(hz), *topic.hz < 9.95 && *topic.hz > 0.0 ? "%.1f Hz" : "%.0f Hz", *topic.hz);
-      out.push_back({Kind::Item, topic.name, !topic.on ? srf_viz::tr("off") : topic.hz ? hz : started ? "– Hz" : "", false});
+      out.push_back({Kind::Item, topic.name, !topic.on ? srf_viz::tr("srf-map.slam_config.off") : topic.hz ? hz : started ? "– Hz" : "", false});
       if (!topic.note.empty()) out.push_back({Kind::Note, topic.note, {}, topic.attention});
     }
     if (!rest.empty()) out.push_back({Kind::Note, rest, {}, false});
   };
   for (const auto& node : nodes) {
     out.push_back({Kind::Node, srf_viz::tr(node.role.c_str()), node.name, false});
-    for (const auto& plugin : node.plugins) out.push_back({Kind::Item, plugin.slot, plugin.name.empty() ? std::string(srf_viz::tr("none")) : plugin.name.substr(plugin.name.rfind(':') + 1), false});
+    for (const auto& plugin : node.plugins) out.push_back({Kind::Item, plugin.slot, plugin.name.empty() ? std::string(srf_viz::tr("srf-map.slam_config.none")) : plugin.name.substr(plugin.name.rfind(':') + 1), false});
     std::string on;
-    for (const auto& feature : node.features) on += (on.empty() ? std::string(srf_viz::tr("on")) + ": " : " · ") + feature;
+    for (const auto& feature : node.features) on += (on.empty() ? std::string(srf_viz::tr("srf-map.slam_config.on")) + ": " : " · ") + feature;
     if (!on.empty()) out.push_back({Kind::Note, on, {}, false});
     for (const auto& note : node.notes) out.push_back({Kind::Note, note, {}, true});
-    list(srf_viz::tr("Receives"), node.inputs), list(srf_viz::tr("Publishes"), node.outputs);
+    list(srf_viz::tr("srf-map.slam_config.receives"), node.inputs), list(srf_viz::tr("srf-map.slam_config.publishes"), node.outputs);
   }
   return out;
 }
 
 std::vector<std::pair<std::string, std::string>> fill_2d_choices(const SlamConfig::SaveFill& save) {
-  std::vector<std::pair<std::string, std::string>> out{{"none", srf_viz::tr("Seen only")}, {"surface", srf_viz::tr("Drawn from the 3D faces")}};
+  std::vector<std::pair<std::string, std::string>> out{{"none", srf_viz::tr("srf-map.common.seen_only")}, {"surface", srf_viz::tr("srf-map.slam_config.drawn_from_the_3d_faces")}};
   for (const auto& value : {save.initial_2d, save.fill_2d})
-    if (!value.empty() && std::none_of(out.begin(), out.end(), [&](const auto& one) { return one.first == value; })) out.emplace_back(value, srf_viz::i18n::text("Clears small unknown spots only (%s m)", value.c_str()));
+    if (!value.empty() && std::none_of(out.begin(), out.end(), [&](const auto& one) { return one.first == value; })) out.emplace_back(value, srf_viz::i18n::text("srf-map.slam_config.clears_small_unknown_spots_only", value.c_str()));
   for (auto& [value, label] : out)
-    if (value == save.initial_2d) label = srf_viz::i18n::text("%s (from the settings file)", label.c_str());
+    if (value == save.initial_2d) label = srf_viz::i18n::text("srf-map.slam_config.from_the_settings_file", label.c_str());
   return out;
 }
 
@@ -275,7 +275,7 @@ std::string set_text_parameter(srf_engine::Context& context, const std::vector<s
     std::string why;
     try {
       const auto results = context.services().call<rcl::SetParametersRequest, rcl::SetParametersResponse>(node + "/set_parameters", request, app).results;
-      if (results.empty()) why = srf_viz::tr("no answer");
+      if (results.empty()) why = srf_viz::tr("srf-map.common.no_answer");
       else if (!results.front().successful) why = results.front().reason;
     } catch (const std::exception& error) {
       why = srf_engine::i18n::local_message(error);

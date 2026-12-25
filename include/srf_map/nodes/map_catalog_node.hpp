@@ -29,6 +29,7 @@ namespace srf_map {
 // - <name>/put_map_image (String{name,from?,offset,total,pgm(base64 조각)} -> String{ok,message}): 편집한 map.pgm 을 저장한다.
 //   이미 있는 지도면 map.pgm.bak 으로 백업하고 덮어쓰고, 새 이름이면 from 지도의 map.yaml·markers.yaml 을 복사해 만든다.
 //   지금 불러온 지도를 고쳤으면 바로 다시 불러온다 (자세는 이어서).
+// - <name>/replace_map (String{from,to,files} -> String{ok,message}): put_map_file 로 다 받아 둔 지도 from ("<to>.<16 진수 8 자리>.copying") 을 to 로 옮긴다. 옛 to 의 파일은 .bak 으로.
 // - <name>/unload_map (Empty): 지도만 내리고 폴더는 남긴다.
 // - <name>/set_slam_mode (String -> Bool): mapping/localization/idle 전환.
 //   CartographerNode의 mode 파라미터를 표준 set_parameters 서비스로 바꾼다.
@@ -76,6 +77,7 @@ class MapCatalogNode final : public srf_engine::Node {
   // 지도 폴더의 파일 하나를 조각으로 주고받는다 (다른 로봇에서 지도를 가져올 때 — viz-web 의 map/copy 가 부른다)
   GetMapFileResponse on_get_file(const GetMapFileRequest& request);
   PutMapFileResponse on_put_file(const PutMapFileRequest& request);
+  srf_engine::msgs::String on_replace(const srf_engine::msgs::String& request);
   std::mutex image_mutex_;
   std::string image_name_, image_bytes_;  // put_map_image 가 조각을 모으는 중인 것
   srf_engine::msgs::Bool on_set_slam_mode(const srf_engine::msgs::String& request);

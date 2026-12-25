@@ -96,7 +96,7 @@ maps_directory/            (비우면 지금 작업 폴더)
 
 ### 로봇끼리 지도 복사
 
-로봇끼리는 이어져 있지 않다. 중앙 서버가 한 로봇에서 파일을 읽어 (`get_map_file`) 다른 로봇에 쓴다 (`put_map_file`. `.tmp` 파일에 쓴 뒤 이름을 바꾼다. `map.yaml` 이 오면 그 폴더에 있던 `splats.ply` 는 거기 있던 지도의 것이므로 `splats.ply.bak` 으로 옮긴다). 부름 한 번에 파일 전체가 바이트로 가고, 나누는 것은 네트워크 층이 한다. 파일을 복사하는 동안 로봇의 메모리는 파일 크기의 두 배쯤 늘어난다 (2026-12-24 에 PC 의 두 프로세스 사이에서 111 MB `surface.ply` 로, 토큰이 있을 때와 없을 때 쟀다: 읽을 때 2.0 배, 쓸 때 2.0–2.3 배). `max_message_size` (256 MiB) 를 넘는 파일은 복사할 수 없고, 그렇다고 알리며 실패한다. 되는 파일: `map.yaml`, `map.pgm`, `map.id`, `markers.yaml`, `surface.ply`, `splats.ply`, `slam_state.bin`, `keyframe_clouds.bin`. 무엇을 달라고 할지는 읽는 쪽이 정한다: 뷰어의 지도 복사는 모두 달라고 한다. `keyframe_clouds.bin` 이 가장 크고 (진짜 방 하나의 지도들에서 6–46 MB) 맨 뒤에 간다.
+로봇끼리는 이어져 있지 않다. 중앙 서버가 한 로봇에서 파일을 읽어 (`get_map_file`) 다른 로봇에 쓴다 (`put_map_file`. `.tmp` 파일에 쓴 뒤 이름을 바꾼다. 폴더의 다른 파일은 그대로 둔다). 뷰어의 지도 복사는 먼저 `<이름>.<16 진수 8 자리>.copying` 에 모두 보내고 (`map.yaml` 이 맨 뒤) `replace_map` 을 부른다: 로봇이 거기 있던 지도의 파일을 모두 `<파일>.bak` 으로 옮기고 새것을 제자리에 놓아, 두 지도가 섞이지 않는다. 복사가 도중에 끊기면 옛 지도는 그대로고, 받다 만 것은 그 이름으로 다시 복사할 때 치운다. 목록에는 뜨지 않는다. 같은 이름으로 두 복사가 겹치면 늦은 쪽은 지도를 통째로 바꾸거나 거절된다. 부름 한 번에 파일 전체가 바이트로 가고, 나누는 것은 네트워크 층이 한다. 파일을 복사하는 동안 로봇의 메모리는 파일 크기의 두 배쯤 늘어난다 (2026-12-24 에 PC 의 두 프로세스 사이에서 111 MB `surface.ply` 로, 토큰이 있을 때와 없을 때 쟀다: 읽을 때 2.0 배, 쓸 때 2.0–2.3 배). `max_message_size` (256 MiB) 를 넘는 파일은 복사할 수 없고, 그렇다고 알리며 실패한다. 되는 파일: `map.yaml`, `map.pgm`, `map.id`, `markers.yaml`, `surface.ply`, `splats.ply`, `slam_state.bin`, `keyframe_clouds.bin`. 무엇을 달라고 할지는 읽는 쪽이 정한다: 뷰어의 지도 복사는 모두 달라고 한다. `keyframe_clouds.bin` 이 가장 크고 (진짜 방 하나의 지도들에서 6–46 MB) `map.yaml` 바로 앞에 간다.
 
 고친 지도를 새 이름으로 저장하면 (`from` 을 준 `put_map_image`) `keyframe_clouds.bin` 과 `splats.ply` 도 따라간다. 하드 링크라 자리를 더 쓰지 않는다. 하드 링크가 안 되는 디스크에서는 빠진다.
 
@@ -179,6 +179,7 @@ maps_directory/            (비우면 지금 작업 폴더)
 | `<node_name>/unload_map` | `std_msgs/Empty` → `std_msgs/Empty` |
 | `<node_name>/set_slam_mode` | `std_msgs/String{mapping\|localization\|idle}` → `std_msgs/Bool` |
 | `<node_name>/get_map_image` · `<node_name>/put_map_image` | `std_msgs/String` (JSON) → `std_msgs/String` (JSON) |
+| `<node_name>/replace_map` | `std_msgs/String` `{"from", "to", "files"}` → `std_msgs/String` `{"ok", "message"}`: 복사의 마지막 걸음 (위의 "로봇끼리 지도 복사") |
 | `<node_name>/get_map_file` · `<node_name>/put_map_file` | `srf_map::GetMapFileRequest{name, file}` → `GetMapFileResponse{result, message, data}` · `srf_map::PutMapFileRequest{name, file, data}` → `PutMapFileResponse{result, message}`: 지도 파일 복사 (위의 "로봇끼리 지도 복사") |
 
 ### 서비스 (여기서 부르는 것)

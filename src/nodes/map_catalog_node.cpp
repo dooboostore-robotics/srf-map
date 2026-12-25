@@ -136,6 +136,8 @@ MapCatalogNode::MapCatalogNode(srf_engine::Context& context, std::string name, s
       this->name() + "/get_map_file", [this](const GetMapFileRequest& request) { return on_get_file(request); }, srf_engine::ServiceIntrospection::Metadata);
   create_service<PutMapFileRequest, PutMapFileResponse>(
       this->name() + "/put_map_file", [this](const PutMapFileRequest& request) { return on_put_file(request); }, srf_engine::ServiceIntrospection::Metadata);
+  create_service<srf_engine::msgs::String, srf_engine::msgs::String>(
+      this->name() + "/replace_map", [this](const srf_engine::msgs::String& request) { return on_replace(request); });
   create_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(
       this->name() + "/set_slam_mode", [this](const srf_engine::msgs::String& request) { return on_set_slam_mode(request); });
   list_timer_ = create_timer(list_period_.value(), [this] { refresh(); });
@@ -653,8 +655,9 @@ srf_engine::msgs::String MapCatalogNode::on_get_image(const srf_engine::msgs::St
 
 namespace {
 // 지도 폴더에서 주고받는 파일 (이 이름만 — 다른 경로로 새지 않게)
+constexpr const char* MAP_FILES[] = {"map.yaml", "map.pgm", "map.id", "markers.yaml", "surface.ply", SPLATS_FILE_NAME, "slam_state.bin", srf_engine::KEYFRAME_CLOUDS_FILE_NAME};
 bool map_file_allowed(const std::string& file) {
-  for (const char* allowed : {"map.yaml", "map.pgm", "map.id", "markers.yaml", "surface.ply", SPLATS_FILE_NAME, "slam_state.bin", srf_engine::KEYFRAME_CLOUDS_FILE_NAME}) {
+  for (const char* allowed : MAP_FILES) {
     if (file == allowed) return true;
   }
   return false;
@@ -692,13 +695,51 @@ PutMapFileResponse MapCatalogNode::on_put_file(const PutMapFileRequest& request)
       return {false, "쓰지 못했다: " + request.file};
     }
     std::filesystem::rename(tmp, dir / request.file);
-    std::error_code no_splats;  // 다른 지도가 들어온다 (map.yaml 이 먼저 온다): 앞 지도의 스플랫이 섞이지 않게 치운다
-    if (request.file == "map.yaml") std::filesystem::rename(dir / SPLATS_FILE_NAME, dir / (std::string(SPLATS_FILE_NAME) + ".bak"), no_splats);
     refresh();
   } catch (const std::exception& error) {
     return {false, error.what()};
   }
   return {true, "ok"};
+}
+
+// 복사가 다 올 때까지 두는 폴더: "<지도>.<16 진수 8 자리>.copying". 복사마다 다른 이름이라 같은 지도로 두 복사가 겹쳐도 섞이지 않는다
+bool copying_folder(const std::string& folder, const std::string& map) {
+  const std::string tail = ".copying";
+  return folder.size() == map.size() + 9 + tail.size() && folder.starts_with(map + ".") && folder.ends_with(tail) &&
+         folder.find_first_not_of("0123456789abcdef", map.size() + 1) == map.size() + 9;
+}
+
+// 복사의 마지막 걸음: 다 받아 둔 지도 from 을 to 로 옮긴다. 옛 to 의 파일은 새 지도에 없는 것까지 모두 .bak (섞이지 않게)
+// shortcut: 옮기는 동안 (이름 바꾸기 몇 번) 전원이 나가면 to 가 목록에서 빠지고 .bak 과 from 에 남는다, 문제가 되면 폴더째 바꾼다
+srf_engine::msgs::String MapCatalogNode::on_replace(const srf_engine::msgs::String& request) {
+  const srf_engine::Json params = srf_engine::Json::parse(request.data).value_or(srf_engine::Json::object());
+  const std::string from = params["from"].as_string(), to = params["to"].as_string();
+  if (!safe_name(from) || !safe_name(to) || !copying_folder(from, to)) return srf_engine::msgs::String{json_reply(false, "invalid map name")};
+  std::set<std::string> files;  // 이번에 보낸 것만: 전에 끊긴 복사가 from 에 남긴 것은 안 들인다
+  for (const auto& file : params["files"].as_array()) files.insert(file.as_string());
+  const auto source = directory() / from, target = directory() / to;
+  try {
+    if (!files.contains("map.yaml") || !files.contains("map.pgm")) return srf_engine::msgs::String{json_reply(false, "a map needs map.yaml and map.pgm")};
+    for (const auto& file : files)
+      if (!map_file_allowed(file) || !std::filesystem::exists(source / file)) return srf_engine::msgs::String{json_reply(false, "no such map file: " + from + "/" + file)};
+    std::filesystem::create_directories(target);
+    for (const std::string file : MAP_FILES)  // map.yaml 이 맨 앞: 반만 바뀐 폴더는 지도로 보이지 않는다
+      if (std::filesystem::exists(target / file)) std::filesystem::rename(target / file, target / (file + ".bak"));
+    for (const auto& file : files)
+      if (file != "map.yaml") std::filesystem::rename(source / file, target / file);
+    std::filesystem::rename(source / "map.yaml", target / "map.yaml");
+    std::filesystem::remove_all(source);
+    // 끊긴 복사가 남긴 것도 치운다. 아직 받고 있는 다른 복사였으면 그쪽이 거절된다 (파일이 모자란다). map.yaml 이 있으면 다 받은 것이라 둔다: 곧 자기 차례에 바꾼다
+    std::vector<std::filesystem::path> left;
+    for (const auto& entry : std::filesystem::directory_iterator(directory()))
+      if (copying_folder(entry.path().filename().string(), to) && !std::filesystem::exists(entry.path() / "map.yaml")) left.push_back(entry.path());
+    std::error_code ignored;
+    for (const auto& path : left) std::filesystem::remove_all(path, ignored);
+  } catch (const std::exception& error) {
+    return srf_engine::msgs::String{json_reply(false, error.what())};
+  }
+  refresh();
+  return srf_engine::msgs::String{json_reply(true, "ok")};
 }
 
 srf_engine::msgs::String MapCatalogNode::on_put_image(const srf_engine::msgs::String& request) {

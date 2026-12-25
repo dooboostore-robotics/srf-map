@@ -138,9 +138,11 @@ SRF_TEST(map_catalog_copies_a_map_file_in_one_call) {
   CHECK(!get("../robot1-room", "surface.ply").result);
   fs::create_directories(directory / "full" / "map.pgm.tmp");  // 쓸 수 없는 자리
   CHECK(!put("full", "map.pgm", {1}).result && !fs::exists(directory / "full" / "map.pgm"));
-  std::ofstream(directory / "robot1-room" / "splats.ply") << "old";
-  CHECK(put("robot1-room", "map.yaml", {1}).result);  // 다른 지도가 들어온다: 앞의 스플랫은 치운다
-  CHECK(!fs::exists(directory / "robot1-room" / "splats.ply") && fs::exists(directory / "robot1-room" / "splats.ply.bak"));
+  // map.yaml 만 다시 넣는 것 (multi-control-ws 의 dispatcher: 로봇이 붙을 때마다) 은 로봇이 그 지도에 저장한 것을 건드리지 않는다
+  const std::vector<std::string> made{"map.id", "markers.yaml", "surface.ply", "splats.ply", "slam_state.bin", "keyframe_clouds.bin"};
+  for (const auto& file : made) std::ofstream(directory / "robot1-room" / file) << "mine\nmine\n";
+  CHECK(put("robot1-room", "map.yaml", {1}).result);
+  for (const auto& file : made) CHECK(get("robot1-room", file).data.size() == 10 && !fs::exists(directory / "robot1-room" / (file + ".bak")));
 }
 
 // 지도 이름이 폴더 밖이나 폴더 전체를 가리키지 못한다: NUL 하나는 지도 폴더 전체, ".." + NUL 은 그 위 폴더가 된다
@@ -156,13 +158,29 @@ SRF_TEST(map_catalog_refuses_names_that_leave_the_maps_folder) {
   (void)cartographer.declare_parameter<std::string>("mode", std::string("idle"));
   MapCatalogNode catalog(context, "map_catalog", {{"maps_directory", maps.string()}, {"list_period", 10.0}});
   srf_engine::Node client(context, "client");
+  const auto replace = [&](const std::string& from, const std::string& to) {
+    srf_engine::Json request = srf_engine::Json::object();
+    request["from"] = from, request["to"] = to;
+    request["files"] = srf_engine::Json::array();
+    for (const char* file : {"map.yaml", "map.pgm"}) request["files"].push(srf_engine::Json(file));
+    return srf_engine::Json::parse(client.call_service<srf_engine::msgs::String, srf_engine::msgs::String>("map_catalog/replace_map", srf_engine::msgs::String{request.dump()}).data).value_or(srf_engine::Json::object())["ok"].as_bool();
+  };
   const std::string zero(1, '\0');
   for (const std::string& name : {std::string(), std::string("."), std::string(".."), std::string("../x"), std::string("a\\b"), zero, "." + zero, ".." + zero, "a" + zero, std::string("a\nb"), std::string("a\x1f")}) {
     CHECK((!client.call_service<DeleteMapRequest, DeleteMapResponse>("map_catalog/delete_map", DeleteMapRequest{name}).result));
     CHECK((!client.call_service<PutMapFileRequest, PutMapFileResponse>("map_catalog/put_map_file", {name, "map.yaml", {1}}).result));
     CHECK((!client.call_service<GetMapFileRequest, GetMapFileResponse>("map_catalog/get_map_file", {name, "map.yaml"}).result));
+    CHECK(!replace(name, "b") && !replace(name + ".0123abcd.copying", name) && !replace("b.0123abcd.copying/" + name, "b"));
     CHECK(fs::exists(maps / "a" / "map.pgm") && fs::exists(root / "keep.txt") && !fs::exists(maps / "map.yaml") && !fs::exists(root / "map.yaml"));
   }
+  // 사람이 ".copying" 으로 끝나는 이름을 지었어도 그 지도를 가져가거나 치우지 않는다
+  for (const char* mine : {"a", "b.copying", "b.0123abc.copying"}) {
+    for (const char* file : {"map.yaml", "map.pgm"}) CHECK((client.call_service<PutMapFileRequest, PutMapFileResponse>("map_catalog/put_map_file", {mine, file, {1}}).result));
+    CHECK(!replace(mine, "b") && fs::exists(maps / mine / "map.yaml") && !fs::exists(maps / "b"));
+  }
+  for (const char* file : {"map.yaml", "map.pgm"}) CHECK((client.call_service<PutMapFileRequest, PutMapFileResponse>("map_catalog/put_map_file", {"b.copying.0123abcd.copying", file, {2}}).result));
+  CHECK(replace("b.copying.0123abcd.copying", "b.copying"));  // 그런 이름의 지도도 덮을 수 있다
+  CHECK(fs::exists(maps / "b.copying" / "map.yaml.bak") && fs::exists(maps / "b.0123abc.copying" / "map.yaml") && !fs::exists(maps / "b.copying.0123abcd.copying"));
   CHECK((client.call_service<PutMapFileRequest, PutMapFileResponse>("map_catalog/put_map_file", {"한글 방@robot", "map.yaml", {1}}).result));  // 0x80 위의 글자는 된다
   CHECK((client.call_service<DeleteMapRequest, DeleteMapResponse>("map_catalog/delete_map", DeleteMapRequest{"a"}).result && !fs::exists(maps / "a")));
 }

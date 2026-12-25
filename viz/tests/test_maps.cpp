@@ -1,10 +1,14 @@
 // Map 화면 시험 (srf-nav 없이): 목록 · 불러오기 · 내려놓기 · 저장 이름 · 지우기 확인 · 채우기가 정말 서비스로 나가는지, 로봇에서 로봇으로 복사
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "core/slam_config.hpp"
 #include "core/map_copy.hpp"
@@ -16,6 +20,7 @@
 #include "srf_engine/node.hpp"
 #include "srf_map/codecs.hpp"
 #include "srf_map/map_srv.hpp"
+#include "srf_map/nodes/map_catalog_node.hpp"
 #include "srf_viz/tui/app.hpp"
 #include "srf_viz/tui/testing/tui_driver.hpp"
 #include "test_framework.hpp"
@@ -169,8 +174,13 @@ SRF_TEST(slam_config_reads_the_nodes_of_the_running_app) {
   driver.join();
 }
 
-// 지도 복사: 있는 파일은 모두 (SLAM 을 잇는 keyframe_clouds.bin 까지), 없는 것은 건너뛰고, 꼭 있어야 하는 것이 없으면 까닭을 던진다
+// 지도 복사: 있는 파일은 모두 (SLAM 을 잇는 keyframe_clouds.bin 까지), 없는 것은 건너뛰고, 꼭 있어야 하는 것이 없으면 까닭을 던진다.
+//   덮어쓰면 옛 지도의 3D · 금지 구역이 섞이지 않고 (.bak 으로 남는다), 도중에 끊기면 옛 지도가 그대로다
 SRF_TEST(map_copy_takes_every_file_of_the_map) {
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() / "srf_map_viz_copy", there = root / "office-2";
+  fs::remove_all(root);
+  fs::create_directories(there);
   srf_engine::Context::Options options[3];
   options[0].network.name = "from", options[1].network.name = "to", options[2].network.name = "viz";
   for (auto& one : options) one.network.security = false;
@@ -179,43 +189,64 @@ SRF_TEST(map_copy_takes_every_file_of_the_map) {
   srf_engine::Context from(options[0]), to(options[1]);
   for (auto* app : {&from, &to}) options[2].network.add_server("127.0.0.1", app->peer_network()->port());
   srf_engine::Context viz(options[2]);
-  srf_engine::Node reader(from, "from"), writer(to, "to");
-  const std::map<std::string, std::string> files{{"map.yaml", "y"}, {"map.pgm", "p"}, {"map.id", "i"}, {"markers.yaml", "m"}, {"surface.ply", "f"}, {"slam_state.bin", "s"}, {"keyframe_clouds.bin", std::string(200000, 'k')}};
-  std::mutex mutex;
-  std::map<std::string, std::string> written;
+  srf_engine::Node reader(from, "from");
+  const std::map<std::string, std::string> files{{"map.yaml", "y"}, {"map.pgm", "p"}, {"map.id", "i\ni\n"}, {"slam_state.bin", "s"}, {"keyframe_clouds.bin", std::string(200000, 'k')}};
   auto get = reader.create_service<srf_map::GetMapFileRequest, srf_map::GetMapFileResponse>("map_catalog/get_map_file", [&](const srf_map::GetMapFileRequest& r) {
     srf_map::GetMapFileResponse out;
-    if (const auto found = files.find(r.file); r.name == "office" && found != files.end()) out.result = true, out.data.assign(found->second.begin(), found->second.end());
+    if (r.name == "other") {
+      if (r.file == "map.yaml" || r.file == "map.pgm" || r.file == "surface.ply") out.result = true, out.data = {'o', 't', 'h', 'e', 'r'};
+      return out;
+    }
+    if (r.name == "cut" && r.file == "map.yaml") return out;  // 다른 파일은 다 갔는데 마지막이 안 온다
+    if (const auto found = files.find(r.file); r.name != "none" && found != files.end()) out.result = true, out.data.assign(found->second.begin(), found->second.end());
     else out.message = "none";
     return out;
   });
-  auto put = writer.create_service<srf_map::PutMapFileRequest, srf_map::PutMapFileResponse>("map_catalog/put_map_file", [&](const srf_map::PutMapFileRequest& r) {
-    std::lock_guard<std::mutex> lock(mutex);
-    written[r.name + "/" + r.file].assign(r.data.begin(), r.data.end());
-    srf_map::PutMapFileResponse out;
-    out.result = true;
-    return out;
-  });
+  const auto text = [](const fs::path& path) { std::ifstream in(path); return std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()}; };
+  const std::vector<std::string> before{"map.yaml", "map.pgm", "map.id", "markers.yaml", "surface.ply", "splats.ply", "slam_state.bin", "keyframe_clouds.bin"};
+  for (const auto& file : before) std::ofstream(there / file) << "old\nold\n";
+  srf_map::MapCatalogNode catalog(to, "map_catalog", {{"maps_directory", root.string()}, {"list_period", 10.0}});
   const auto a = srf_engine::net::app_named("from"), b = srf_engine::net::app_named("to");
-  std::string error;
-  for (int i = 0; i < 100; ++i) {  // 이어질 때까지
+  const auto unfinished = [&] { return static_cast<int>(std::count_if(fs::directory_iterator(root), fs::directory_iterator(), [](const auto& entry) { return entry.path().string().ends_with(".copying"); })); };
+  const auto copy = [&](const std::string& name, const std::string& as) {
     try {
-      srf_map::viz::copy_map_files(viz, a, b, "office", "office-2");
-      error.clear();
-      break;
+      srf_map::viz::copy_map_files(viz, a, b, name, as);
+      return std::string();
     } catch (const std::exception& e) {
-      error = e.what();
-      std::this_thread::sleep_for(50ms);
+      return std::string(e.what());
     }
+  };
+  std::string error = "-";
+  for (int i = 0; i < 100 && !error.empty(); ++i) {  // 이어질 때까지
+    error = copy("office", "first");
+    if (!error.empty()) std::this_thread::sleep_for(50ms);
   }
   CHECK_EQ(std::string(), error);
-  CHECK_EQ(files.size(), written.size());
-  for (const auto& [name, bytes] : files) CHECK(written["office-2/" + name] == bytes);
-  bool refused = false;
-  try {
-    srf_map::viz::copy_map_files(viz, a, b, "none", "x");
-  } catch (const std::exception&) {
-    refused = true;
+  for (const auto& [name, bytes] : files) CHECK(text(root / "first" / name) == bytes);
+  for (const char* name : {"none", "cut"}) CHECK(!copy(name, "office-2").empty());
+  for (const auto& file : before) CHECK(text(there / file) == "old\nold\n" && !fs::exists(there / (file + ".bak")));
+  CHECK_EQ(0, unfinished());
+  fs::create_directories(root / "office-2.0123abcd.copying");
+  std::ofstream(root / "office-2.0123abcd.copying" / "surface.ply") << "left by a broken copy";
+  CHECK_EQ(std::string(), copy("office", "office-2"));
+  for (const auto& file : before) {
+    const auto sent = files.find(file);
+    CHECK(sent == files.end() ? !fs::exists(there / file) : text(there / file) == sent->second);
+    CHECK_EQ(std::string("old\nold\n"), text(there / (file + ".bak")));
   }
-  CHECK(refused);
+  CHECK_EQ(0, unfinished());
+  // 같은 이름으로 두 복사가 겹친다: 늦은 쪽이 통째로 바꾸거나 거절된다. 두 지도의 파일이 섞이지 않는다
+  for (int i = 0; i < 10; ++i) {
+    std::string one, two;
+    {
+      std::jthread first([&] { one = copy("office", "office-2"); }), second([&] { two = copy("other", "office-2"); });
+    }
+    CHECK(one.empty() || two.empty());
+    const bool other = fs::exists(there / "surface.ply");
+    CHECK_EQ(other ? std::string("other") : std::string("y"), text(there / "map.yaml"));
+    CHECK_EQ(other ? std::string("other") : std::string("p"), text(there / "map.pgm"));
+    CHECK(fs::exists(there / "slam_state.bin") == !other && fs::exists(there / "keyframe_clouds.bin") == !other);
+    CHECK_EQ(0, unfinished());
+  }
+  fs::remove_all(root);
 }

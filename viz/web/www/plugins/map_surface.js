@@ -83,6 +83,8 @@ function sync(origin) {
   const splats = look.style === 'Splats';
   const cloud = clouds.get(origin);
   splatCounts.set(origin, cloud && !cloud.empty ? undefined : savedSplats() ?? (cloud ? 0 : undefined));  // 빈 것은 곧 새 것이 온다는 뜻일 때도 있다 (바뀐 지도를 읽는 동안): map_list 가 먼저
+  const here = new Set(host.apps().map((app) => app.origin));
+  for (const old of splatCounts.keys()) if (old && !here.has(old)) splatCounts.delete(old);  // 떠난 App (다시 켜면 id 가 바뀐다) 의 '모름' 이 남으면 스플랫이 없어도 고를 수 있다
   if (splats !== splatTopic.on) {
     splatTopic.on = splats;
     forgetSplats();

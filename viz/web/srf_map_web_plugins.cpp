@@ -1,6 +1,10 @@
 #include "srf_map_web_plugins.hpp"
 
+#include <chrono>
+#include <map>
 #include <memory>
+#include <mutex>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -13,6 +17,7 @@
 #include "srf_engine/net/net_protocol.hpp"
 #include "srf_engine/net/origin.hpp"
 #include "srf_engine/qos.hpp"
+#include "srf_engine/util/base64.hpp"
 #include "srf_engine/util/json.hpp"
 #include "srf_map/codecs.hpp"
 #include "srf_map/map_srv.hpp"
@@ -196,6 +201,55 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
     return result;
   }, true);
 
+  // 브라우저에서 고른 지도 파일을 보는 로봇에 넣는다: map/upload {id, file, data (base64 조각)} 를 차례로 보내고 map/upload_end {id, as} 로 끝낸다
+  //   rpc 하나는 1 MB 까지라 나눠 온다. 다 모일 때까지 이 PC 의 메모리에 두고, 로봇에는 지도 복사와 같은 길로 쓴다
+  struct Upload {
+    std::map<std::string, std::vector<std::uint8_t>> files;
+    std::chrono::steady_clock::time_point touched;
+  };
+  struct Uploads {
+    std::mutex mutex;
+    std::map<std::string, Upload> all;
+  };
+  const auto uploads = std::make_shared<Uploads>();
+  rpc.add("map/upload", [uploads](const srf_engine::Json& params, const WebRpc::Notify&) {
+    constexpr std::size_t kMost = std::size_t{1} << 30;  // 바이트, 모두 합쳐
+    const auto data = srf_engine::base64::decode(params["data"].as_string());
+    if (!data) throw std::runtime_error("map/upload: bad base64");
+    const auto now = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> lock(uploads->mutex);
+    std::erase_if(uploads->all, [now](const auto& one) { return now - one.second.touched > std::chrono::minutes(10); });  // 보내다 만 것
+    std::size_t held = data->size();
+    for (const auto& [id, one] : uploads->all)
+      for (const auto& [name, bytes] : one.files) held += bytes.size();
+    if (held > kMost) throw std::runtime_error("map/upload: over 1 GB");
+    auto& upload = uploads->all[params["id"].as_string()];
+    auto& file = upload.files[params["file"].as_string()];
+    file.insert(file.end(), data->begin(), data->end()), upload.touched = now;
+    return srf_engine::Json::object();
+  });
+  rpc.add("map/upload_end", [&context, uploads](const srf_engine::Json& params, const WebRpc::Notify&) {
+    srf_engine::Json result = srf_engine::Json::object();
+    try {
+      Upload upload;
+      {
+        std::lock_guard<std::mutex> lock(uploads->mutex);
+        if (auto found = uploads->all.extract(params["id"].as_string())) upload = std::move(found.mapped());
+      }
+      copy_map_files(context, [&upload](const std::string& file, std::vector<std::uint8_t>& data, std::string& message) {
+        const auto found = upload.files.find(file);
+        if (found == upload.files.end()) return message = "no such file", false;
+        data = std::move(found->second);
+        return true;
+      }, srf_engine::net::detail::publish_target(), params["as"].as_string());
+      result["ok"] = true;
+    } catch (const std::exception& error) {
+      result["ok"] = false;
+      result["message"] = error.what();
+    }
+    return result;
+  }, true);
+
   rpc.add("map/delete", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
     const auto response = context.services().call<srf_map::DeleteMapRequest,
                                                   srf_map::DeleteMapResponse>(
@@ -226,6 +280,7 @@ MapsWebPlugin::MapsWebPlugin() : VizWebPlugin({"maps", srf_viz::i18n::english("s
 void MapsWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   add_map_catalog(host);
   add_slam_config(host);
+  host.add_topic({"slam_status", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED});  // initial_pose.js
 }
 
 void register_web_plugins(srf_viz::web::VizWebPluginRegistry& registry, const std::vector<std::string>& ids, const Map3dTopics& topics) {

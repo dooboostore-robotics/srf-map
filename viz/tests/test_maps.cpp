@@ -235,6 +235,18 @@ SRF_TEST(map_copy_takes_every_file_of_the_map) {
     CHECK_EQ(std::string("old\nold\n"), text(there / (file + ".bak")));
   }
   CHECK_EQ(0, unfinished());
+  // 로봇이 아닌 곳의 파일로도 (웹에서 고른 파일): 고르지 않은 것은 건너뛰고, 꼭 있어야 하는 것이 없으면 까닭을 던진다
+  const auto put = [&](std::map<std::string, std::string> picked) {
+    try {
+      srf_map::viz::copy_map_files(viz, [&](const std::string& file, std::vector<std::uint8_t>& data, std::string&) { data.assign(picked[file].begin(), picked[file].end()); return !data.empty(); }, b, "picked");
+      return true;
+    } catch (const std::exception&) {
+      return false;
+    }
+  };
+  CHECK(!put({{"map.yaml", "y"}}) && !fs::exists(root / "picked"));
+  CHECK(put({{"map.yaml", "y"}, {"map.pgm", "p"}, {"surface.ply", "s"}}));
+  CHECK(text(root / "picked" / "map.yaml") == "y" && text(root / "picked" / "surface.ply") == "s" && !fs::exists(root / "picked" / "slam_state.bin"));
   // 같은 이름으로 두 복사가 겹친다: 늦은 쪽이 통째로 바꾸거나 거절된다. 두 지도의 파일이 섞이지 않는다
   for (int i = 0; i < 10; ++i) {
     std::string one, two;

@@ -1,5 +1,6 @@
-// 저장된 지도 (map_catalog): 고르기 · 불러오기 · 내려놓기 · 저장 · 삭제 · 다른 로봇에서 복사 · 저장할 때 채우기. 지도를 그리는 것은 map.js, SLAM 을 켜고 끄는 것은 srf-nav 의 slam.js
+// 저장된 지도 (map_catalog): 고르기 · 불러오기 · 내려놓기 · 저장 · 삭제 · 다른 로봇에서 복사 · 파일로 넣기 · 저장할 때 채우기. 지도를 그리는 것은 map.js, SLAM 을 켜고 끄는 것은 srf-nav 의 slam.js
 import { say, t, tr } from '../i18n.js';
+import { initialPoseButton } from './initial_pose.js';
 import { saveFill, watchSlamConfig } from './slam_config.js';
 import { button, buttonRow, row, setLevel } from './util.js';
 
@@ -60,21 +61,118 @@ export function init(host) {
     }
   });
 
-  // 다른 로봇에서 지도를 가져온다: 로봇 (지금 로봇 빼고) → 그 로봇의 지도 → 저장 이름 → 이 로봇에 한 벌 복사 (원본은 그대로)
-  function importMap() {
-    const here = focusTag();
-    const others = (host.apps?.() ?? []).filter((app) => app.origin !== here);
-    if (!here && manyRobots()) { host.toast(t('srf-map.maps.choose_the_robot_that_gets')); return; }
-    if (!others.length) { host.toast(t('srf-map.maps.there_is_no_other_robot')); return; }
+  // 지도를 들여오는 창 하나 (다른 로봇에서 · 파일에서): 칸들 · 상태 줄 · 단추 줄
+  function openPopup(titleText) {
     const overlay = document.createElement('div');
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;display:flex;align-items:center;justify-content:center';
     const box = document.createElement('div');
     box.style.cssText = 'background:var(--panel,#10151d);border:1px solid var(--line,#2a3342);border-radius:8px;padding:16px;width:min(380px,92vw);display:grid;gap:10px;color:inherit';
     const field = (label, node) => { const f = document.createElement('div'); f.className = 'field'; const l = document.createElement('label'); say(l, label); f.append(l, node); box.append(f); return node; };
     const title = document.createElement('div');
-    say(title, t('srf-map.maps.copy_a_map_of_another_2', robotTag(here)));
+    say(title, titleText);
     title.style.fontWeight = '600';
     box.append(title);
+    const close = () => overlay.remove();
+    overlay.addEventListener('pointerdown', (event) => { if (event.target === overlay) close(); });
+    overlay.append(box);
+    document.body.append(overlay);
+    return { box, field, close };
+  }
+  const myMaps = () => mapLists.get(focusTag()) ?? mapLists.get('') ?? [];
+  // 아직 없는 이름: name, 있으면 name-2, name-3 …
+  const freeName = (name) => {
+    let free = name;
+    for (let n = 2; name && myMaps().includes(free); n += 1) free = `${name}-${n}`;
+    return free;
+  };
+  const nameProblem = (as) => !as || /[\\/]/.test(as);
+  const mayReplace = (as) => !myMaps().includes(as) || window.confirm(tr('srf-map.maps.is_already_there_overwrite_it_2', as));
+  // 들여온 지도를 목록에서 골라 둔다. use 면 바로 load
+  async function arrived(as, use) {
+    if (![...mapSelect.options].some((option) => option.value === as)) mapSelect.append(new Option(as, as));
+    mapSelect.value = as;
+    if (!use) return;
+    const response = await host.rpc('map/load', { name: as });
+    if (response.result !== 0) throw new Error(tr('srf-map.maps.not_loaded_3', response.result));
+  }
+
+  // 이 PC 의 지도 폴더 (map.yaml · map.pgm · surface.ply …) 를 이 로봇에 넣는다: 고르기 → 이름 → 조각으로 올리기 (map/upload) → 로봇에 쓰기 (map/upload_end)
+  const MAP_FILES = ['map.yaml', 'map.pgm', 'map.id', 'markers.yaml', 'surface.ply', 'splats.ply', 'slam_state.bin', 'keyframe_clouds.bin'];
+  function uploadMap() {
+    if (!focusTag() && manyRobots()) { host.toast(t('srf-map.maps.choose_the_robot_that_gets')); return; }
+    const { box, field, close } = openPopup(t('srf-map.maps.add_map_files_to', robotTag(focusTag())));
+    let files = [];
+    const list = document.createElement('div');
+    const status = document.createElement('div');
+    list.className = 'muted';
+    status.className = 'muted';
+    say(list, t('srf-map.maps.choose_the_map_folder_or'));
+    const picks = buttonRow(box);
+    const pick = (label, folder) => {
+      const chooser = document.createElement('input');
+      chooser.type = 'file';
+      chooser.multiple = true;
+      chooser.webkitdirectory = folder;
+      chooser.addEventListener('change', () => {
+        files = [...chooser.files].filter((file) => MAP_FILES.includes(file.name) && file.webkitRelativePath.split('/').length <= 2);  // 고른 폴더의 바로 안
+        const missing = ['map.yaml', 'map.pgm'].filter((name) => !files.some((file) => file.name === name));
+        if (missing.length) { files = []; say(list, t('srf-map.maps.not_a_map_folder_missing', missing.join(', '))); return; }
+        list.textContent = files.map((file) => `${file.name} (${(file.size / 1e6).toFixed(1)} MB)`).join(' · ');
+        if (folder || !nameInput.value) nameInput.value = freeName(files[0].webkitRelativePath.split('/')[0] || 'map');
+      });
+      button(picks, label, () => { chooser.value = ''; chooser.click(); });
+    };
+    pick(t('srf-map.maps.choose_a_folder'), true);
+    pick(t('srf-map.maps.choose_files'), false);
+    box.append(list);
+    const nameInput = field(t('srf-map.maps.save_as'), document.createElement('input'));
+    box.append(status);
+    const actions = buttonRow(box);
+    const upload = async (use) => {
+      const as = nameInput.value.trim();
+      if (!files.length) { say(status, t('srf-map.maps.choose_the_map_folder_or')); return; }
+      if (nameProblem(as)) { say(status, t('srf-map.maps.the_name_is_empty_or')); return; }
+      if (!mayReplace(as)) return;
+      const locked = [...box.querySelectorAll('button')];
+      for (const node of locked) node.disabled = true;
+      try {
+        host.noteReferenceOnly(t('srf-map.maps.add_map_files'));
+        const id = String(Date.now()) + Math.random();
+        const total = files.reduce((sum, file) => sum + file.size, 0);
+        let sent = 0;
+        for (const file of files) {
+          for (let from = 0; from === 0 || from < file.size; from += 512 * 1024) {
+            const bytes = new Uint8Array(await file.slice(from, from + 512 * 1024).arrayBuffer());
+            let text = '';
+            for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+            await host.rpc('map/upload', { id, file: file.name, data: btoa(text) }, 60000);
+            sent += bytes.length;
+            say(status, t('srf-map.maps.uploading', Math.round((100 * sent) / total)));
+          }
+        }
+        say(status, t('srf-map.maps.writing_to_the_robot'));
+        const written = await host.rpc('map/upload_end', { id, as }, 3600000);
+        if (!written.ok) throw new Error(written.message || '');
+        await arrived(as, use);
+        host.toast(t(use ? 'srf-map.maps.added_and_loaded' : 'srf-map.maps.added_press_load_to_use', as), 4000, true);
+        close();
+      } catch (error) {
+        say(status, t('srf-map.common.failed_2', error.message));
+        for (const node of locked) node.disabled = false;
+      }
+    };
+    button(actions, t('srf-map.maps.add_and_use'), () => upload(true), 'primary');
+    button(actions, t('srf-map.maps.add_only'), () => upload(false));
+    button(actions, t('srf-map.common.cancel'), close);
+  }
+
+  // 다른 로봇에서 지도를 가져온다: 로봇 (지금 로봇 빼고) → 그 로봇의 지도 → 저장 이름 → 이 로봇에 한 벌 복사 (원본은 그대로)
+  function importMap() {
+    const here = focusTag();
+    const others = (host.apps?.() ?? []).filter((app) => app.origin !== here);
+    if (!here && manyRobots()) { host.toast(t('srf-map.maps.choose_the_robot_that_gets')); return; }
+    if (!others.length) { host.toast(t('srf-map.maps.there_is_no_other_robot')); return; }
+    const { box, field, close } = openPopup(t('srf-map.maps.copy_a_map_of_another_2', robotTag(here)));
     const robotPick = field(t('srf-map.maps.robot'), document.createElement('select'));
     for (const robot of others) robotPick.append(new Option(robotTag(robot.origin), robot.origin));
     const mapPick = field(t('srf-map.common.map'), document.createElement('select'));
@@ -86,11 +184,7 @@ export function init(host) {
     nameInput.addEventListener('input', () => { edited = true; });
     // 기본 이름 = 원본 지도 이름 그대로 (이 로봇에 이미 있으면 -2, -3 …). 어디서 왔는지는 origin id 가 말해 준다
     const suggest = () => {
-      if (edited) return;
-      const mine = mapLists.get(here) ?? mapLists.get('') ?? [];
-      let name = mapPick.value;
-      for (let n = 2; name && mine.includes(name); n += 1) name = `${mapPick.value}-${n}`;
-      nameInput.value = name || '';
+      if (!edited) nameInput.value = freeName(mapPick.value) || '';
     };
     const fill = () => {
       mapPick.replaceChildren(...(mapLists.get(robotPick.value) ?? []).map((name) => new Option(name + idText(robotPick.value, name), name)));
@@ -101,25 +195,18 @@ export function init(host) {
     mapPick.addEventListener('change', suggest);
     fill();
     const actions = buttonRow(box);
-    const close = () => overlay.remove();
     const copy = async (use) => {
       const as = nameInput.value.trim();
       if (!mapPick.value) { say(status, t('srf-map.maps.choose_a_map_to_copy')); return; }
-      if (!as || /[\\/]/.test(as)) { say(status, t('srf-map.maps.the_name_is_empty_or')); return; }
-      if ((mapLists.get(here) ?? mapLists.get('') ?? []).includes(as) && !window.confirm(tr('srf-map.maps.is_already_there_overwrite_it_2', as))) return;
+      if (nameProblem(as)) { say(status, t('srf-map.maps.the_name_is_empty_or')); return; }
+      if (!mayReplace(as)) return;
       for (const node of actions.querySelectorAll('button')) node.disabled = true;
       say(status, t('srf-map.maps.copying_a_large_map_takes'));
       try {
         host.noteReferenceOnly(t('srf-map.maps.copy_the_map'));
         const copied = await host.rpc('map/copy', { from: robotPick.value, name: mapPick.value, as }, 3600000);  // 답이 없는 로봇은 게이트웨이가 알린다: 큰 지도 · 느린 와이파이를 여기서 끊지 않는다
         if (!copied.ok) throw new Error(copied.message || '');
-        // 복사한 지도를 목록에서 골라 둔다 — "복사하고 사용" 이면 바로 load
-        if (![...mapSelect.options].some((option) => option.value === as)) mapSelect.append(new Option(as, as));
-        mapSelect.value = as;
-        if (use) {
-          const response = await host.rpc('map/load', { name: as });
-          if (response.result !== 0) throw new Error(tr('srf-map.maps.not_loaded_3', response.result));
-        }
+        await arrived(as, use);
         host.toast(t((tr) => `${robotTag(robotPick.value)} · ${mapPick.value} → "${as}": ${use ? tr('srf-map.maps.copied_and_loaded') : tr('srf-map.maps.copied_press_load_to_use')}`), 4000, true);
         close();
       } catch (error) {
@@ -130,19 +217,18 @@ export function init(host) {
     button(actions, t('srf-map.maps.copy_and_use'), () => copy(true), 'primary');
     button(actions, t('srf-map.maps.copy_only'), () => copy(false));
     button(actions, t('srf-map.common.cancel'), close);
-    overlay.addEventListener('pointerdown', (event) => { if (event.target === overlay) close(); });
-    overlay.append(box);
-    document.body.append(overlay);
   }
 
   // 지도 칸 바로 아래: 다른 로봇의 지도를 이 로봇으로 복사해 온다 (로봇이 여럿일 때만)
   const importRow = buttonRow(body);
   const importButton = button(importRow, t('srf-map.maps.copy_a_map_from_another'), () => importMap());
   importButton.style.width = '100%';
+  button(buttonRow(body), t('srf-map.maps.add_map_files'), () => uploadMap()).style.width = '100%';
   const syncImport = () => { importRow.hidden = !manyRobots(); };
   syncImport();
 
   const buttons = buttonRow(body);
+  initialPoseButton(host, buttonRow(body)).style.width = '100%';  // 지도를 불러온 다음 하는 일
   let loadedMap = '';
   button(buttons, t('srf-map.maps.load'), async () => {
     if (!mapSelect.value) { host.toast(t('srf-map.maps.choose_a_map')); return; }

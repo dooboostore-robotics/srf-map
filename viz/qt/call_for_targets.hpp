@@ -14,6 +14,7 @@
 #include "srf_engine/util/i18n.hpp"
 #include "srf_viz/qt/background.hpp"
 #include "srf_viz/qt/viz_model.hpp"
+#include "srf_viz/qt/translator.hpp"
 
 namespace srf_map::viz {
 
@@ -21,7 +22,7 @@ namespace srf_map::viz {
 template <class Work>
 void call_for_targets(srf_viz::qt::VizModel& model, QPushButton* button, QLabel* status, Work work) {
   button->setEnabled(false);
-  status->setText(QObject::tr("srf-map.common.working"));
+  srf_viz::qt::say(status, "srf-map.common.working");
   std::vector<std::pair<std::string, srf_engine::net::AppFilter>> targets;
   for (const auto& name : model.targets()) targets.emplace_back(model.app_label(name), srf_engine::net::app_named(name));
   if (targets.empty()) targets.emplace_back(std::string(), srf_engine::net::AppFilter{});

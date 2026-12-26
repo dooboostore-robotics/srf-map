@@ -18,7 +18,7 @@ namespace core = srf_viz::core;
 namespace tui = srf_viz::tui;
 namespace rcl = srf_engine::msgs::rcl_interfaces;
 
-MapSurfacePage::MapSurfacePage(tui::App& app, const Map3dTopics& topics) : Menu(srf_viz::tr("srf-map.common.3d_map")), app_(app), splats_(app.store(), splats_status(topics.splats_node)), live_(app.store(), mesh_node(topics.mesh) + kLiveStatus) {
+MapSurfacePage::MapSurfacePage(tui::App& app, const Map3dTopics& topics) : Menu(srf_viz::i18n::tr_later("srf-map.common.3d_map")), app_(app), splats_(app.store(), splats_status(topics.splats_node)), live_(app.store(), mesh_node(topics.mesh) + kLiveStatus) {
   fills_[0].label = srf_viz::tr("srf-map.map_surface.fill_holes"), fills_[0].node = mesh_node(topics.mesh);
   fills_[1].label = srf_viz::tr("srf-map.map_surface.fill_holes_of_the_splats"), fills_[1].node = topics.splats_node;
   for (std::size_t i = 0; i < fills_.size(); ++i) {

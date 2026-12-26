@@ -39,6 +39,7 @@
 #include "srf_viz/qt/scene_view.hpp"
 #include "srf_viz/qt/topic_picker.hpp"
 #include "srf_viz/qt/viz_model.hpp"
+#include "srf_viz/qt/translator.hpp"
 
 namespace srf_map::viz {
 
@@ -382,12 +383,12 @@ void MapSurfacePlugin::initialize(VizHost& host) {
   tab_ = new QWidget();
   auto* box = new QVBoxLayout(tab_);
   auto* bar = new QHBoxLayout();
-  auto* live = new QCheckBox(QObject::tr("srf-map.map_surface.live_3d_being_built"), tab_);
-  auto* loaded = new QCheckBox(QObject::tr("srf-map.map_surface.loaded_3d_saved_map"), tab_);
-  auto* also = new QCheckBox(QObject::tr("srf-map.map_surface.in_the_3d_view_too"), tab_);
-  also->setToolTip(QObject::tr("srf-map.map_surface.also_drawn_in_the_main"));
+  auto* live = srf_viz::qt::say(new QCheckBox(tab_), "srf-map.map_surface.live_3d_being_built");
+  auto* loaded = srf_viz::qt::say(new QCheckBox(tab_), "srf-map.map_surface.loaded_3d_saved_map");
+  auto* also = srf_viz::qt::say(new QCheckBox(tab_), "srf-map.map_surface.in_the_3d_view_too");
+  srf_viz::qt::say(also, "srf-map.map_surface.also_drawn_in_the_main", "toolTip");
   also->setChecked(true);
-  auto* fit = new QPushButton(QObject::tr("srf-map.map_surface.fit"), tab_);
+  auto* fit = srf_viz::qt::say(new QPushButton(tab_), "srf-map.map_surface.fit");
   live->setChecked(true);
   loaded->setChecked(true);
   bar->addWidget(live);
@@ -395,29 +396,29 @@ void MapSurfacePlugin::initialize(VizHost& host) {
   bar->addWidget(also);
   bar->addWidget(view->style_controls("map_surface", {"Points", "Boxes", "Voxels", "Mesh", "Splats"}));
   const auto pick_loaded = std::make_shared<std::function<void(std::string)>>();
-  auto* loaded_holes = new FillBox(QObject::tr("srf-map.map_surface.fill_holes_of_the_loaded"), QObject::tr(kLoadedFillHelp), [pick_loaded](std::string value) { (*pick_loaded)(std::move(value)); }, tab_);
+  auto* loaded_holes = new FillBox(srf_viz::i18n::tr_later("srf-map.map_surface.fill_holes_of_the_loaded"), kLoadedFillHelp, [pick_loaded](std::string value) { (*pick_loaded)(std::move(value)); }, tab_);
   loaded_holes->hide();
   bar->addWidget(fit);
   bar->addStretch();
   auto* topics = new QHBoxLayout();
-  auto* points = new TopicPicker(model, {QObject::tr("srf-map.common.points"), "sensor_msgs/PointCloud2", QString::fromStdString(topics_.points), "map.points"}, tab_);
-  auto* mesh = new TopicPicker(model, {QObject::tr("srf-map.map_surface.faces"), "nvblox_msgs/Mesh", QString::fromStdString(topics_.mesh), "map.mesh"}, tab_);
-  auto* loaded_mesh = new TopicPicker(model, {QObject::tr("srf-map.map_surface.loaded_faces"), "nvblox_msgs/Mesh", srf_engine::MAP_MESH_LOADED_TOPIC_NAME, "map.mesh_loaded"}, tab_);
+  auto* points = new TopicPicker(model, {srf_viz::i18n::tr_later("srf-map.common.points"), "sensor_msgs/PointCloud2", QString::fromStdString(topics_.points), "map.points"}, tab_);
+  auto* mesh = new TopicPicker(model, {srf_viz::i18n::tr_later("srf-map.map_surface.faces"), "nvblox_msgs/Mesh", QString::fromStdString(topics_.mesh), "map.mesh"}, tab_);
+  auto* loaded_mesh = new TopicPicker(model, {srf_viz::i18n::tr_later("srf-map.map_surface.loaded_faces"), "nvblox_msgs/Mesh", srf_engine::MAP_MESH_LOADED_TOPIC_NAME, "map.mesh_loaded"}, tab_);
   topics->addWidget(points, 1);
   topics->addWidget(mesh, 1);
-  auto* loaded_splats = new TopicPicker(model, {QObject::tr("srf-map.map_surface.loaded_splats"), "sensor_msgs/PointCloud2", srf_engine::MAP_SPLATS_LOADED_TOPIC_NAME, "map.splats"}, tab_);
+  auto* loaded_splats = new TopicPicker(model, {srf_viz::i18n::tr_later("srf-map.map_surface.loaded_splats"), "sensor_msgs/PointCloud2", srf_engine::MAP_SPLATS_LOADED_TOPIC_NAME, "map.splats"}, tab_);
   topics->addWidget(loaded_mesh, 1);
   topics->addWidget(loaded_splats, 1);
-  auto* live_fill = new NodeFill(model, QObject::tr("srf-map.map_surface.fill_holes"), QObject::tr(kFillHelp), [mesh] { return mesh_node(mesh->topic().toStdString()); }, [mesh] { return mesh->available() == true; }, tab_);
-  auto* splats_fill = new NodeFill(model, QObject::tr("srf-map.map_surface.fill_holes_of_the_splats"), QObject::tr(kSplatsFillHelp), [node = topics_.splats_node] { return node; }, [] { return false; }, tab_);
+  auto* live_fill = new NodeFill(model, srf_viz::i18n::tr_later("srf-map.map_surface.fill_holes"), kFillHelp, [mesh] { return mesh_node(mesh->topic().toStdString()); }, [mesh] { return mesh->available() == true; }, tab_);
+  auto* splats_fill = new NodeFill(model, srf_viz::i18n::tr_later("srf-map.map_surface.fill_holes_of_the_splats"), kSplatsFillHelp, [node = topics_.splats_node] { return node; }, [] { return false; }, tab_);
   int place = bar->indexOf(fit);
   for (QWidget* holes : {static_cast<QWidget*>(live_fill->box()), static_cast<QWidget*>(loaded_holes), static_cast<QWidget*>(splats_fill->box())}) bar->insertWidget(place++, holes);
   auto* splats_progress = new QLabel(tab_);
-  splats_progress->setToolTip(QObject::tr(kSplatsProgressHelp));
+  srf_viz::qt::say(splats_progress, kSplatsProgressHelp, "toolTip");
   splats_progress->hide();
   bar->insertWidget(place, splats_progress);
   auto* live_trouble = new QLabel(tab_);
-  live_trouble->setToolTip(QObject::tr(kLiveStatusHelp));
+  srf_viz::qt::say(live_trouble, kLiveStatusHelp, "toolTip");
   live_trouble->hide();
   bar->insertWidget(place, live_trouble);
   QObject::connect(timer, &QTimer::timeout, view, [surface, splats_progress, live_trouble, mesh] {  // 3 초 넘게 없으면 (노드가 없다 · 꺼졌다) 감춘다
@@ -548,7 +549,7 @@ void MapSurfacePlugin::initialize(VizHost& host) {
   QObject::connect(loaded, &QCheckBox::toggled, view, [view, scene](bool on) { view->set_layer_visible(kLoaded, on); scene->update(); });
   QObject::connect(also, &QCheckBox::toggled, view, [in_scene, scene](bool on) { *in_scene = on; scene->update(); });
   QObject::connect(fit, &QPushButton::clicked, view, [view] { view->fit(); });
-  host.add_tab(tab_, QObject::tr("srf-map.common.3d_map"));
+  host.add_tab(tab_, srf_viz::i18n::english("srf-map.common.3d_map"));
 }
 
 void MapSurfacePlugin::shutdown() {

@@ -13,11 +13,11 @@ namespace srf_map::viz {
 namespace core = srf_viz::core;
 namespace tui = srf_viz::tui;
 
-MarkersPage::MarkersPage(const MarkerCatalog& catalog, core::MapScene& map) : Menu(srf_viz::tr("srf-map.markers.markers_zones"), Place::Main), catalog_(catalog) {
+MarkersPage::MarkersPage(const MarkerCatalog& catalog, core::MapScene& map) : Menu(srf_viz::i18n::tr_later("srf-map.markers.markers_zones"), Place::Main), catalog_(catalog) {
   for (const auto& [key, id] : {std::pair{"1", "markers"}, std::pair{"2", "zones"}}) {
     core::Layer* layer = map.layer(id);
     if (layer == nullptr) continue;
-    add<tui::ToggleItem>(key, srf_viz::i18n::text("srf-map.markers.on_the_map", layer->title().c_str()), [layer] { return layer->visible(); }, [layer](bool on) { layer->set_visible(on); });
+    add<tui::ToggleItem>(key, tui::LabelFn([layer] { return srf_viz::i18n::text("srf-map.markers.on_the_map", layer->title().c_str()); }), [layer] { return layer->visible(); }, [layer](bool on) { layer->set_visible(on); });
   }
 }
 

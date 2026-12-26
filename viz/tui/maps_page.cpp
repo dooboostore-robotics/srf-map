@@ -16,7 +16,7 @@ namespace core = srf_viz::core;
 namespace tui = srf_viz::tui;
 
 MapsPage::MapsPage(tui::App& app, MapCatalogModel& model)
-    : Menu(srf_viz::tr("srf-map.common.map")), app_(app), model_(model), reader_(std::make_shared<SlamConfigReader>(app.bus().node().context())) {
+    : Menu(srf_viz::i18n::tr_later("srf-map.common.map")), app_(app), model_(model), reader_(std::make_shared<SlamConfigReader>(app.bus().node().context())) {
   rebuild();
 }
 
@@ -45,7 +45,7 @@ void MapsPage::set_fill(const std::string& name, const std::string& value) {
 
 void MapsPage::rebuild() {
   clear_items();
-  add<tui::ActionItem>("s", srf_viz::tr("srf-map.maps.save_the_current_map"), [this] { save(); });
+  add<tui::ActionItem>("s", srf_viz::i18n::tr_later("srf-map.maps.save_the_current_map"), [this] { save(); });
   const auto fills = [this] { return config_.save && config_.save->faces; };
   add<tui::ActionItem>("f", tui::LabelFn([this] { return std::string(srf_viz::tr("srf-map.maps.fill_3d_on_save")) + ": " + tui::fill_label(config_.save ? config_.save->fill_3d : ""); }), [this] {
     core::FillChoice fill;
@@ -64,9 +64,9 @@ void MapsPage::rebuild() {
       if (picked) set_fill("fill_holes_2d", choices[*picked].first);
     }, now);
   }, tui::PredicateFn{}, fills);
-  add<tui::ActionItem>("u", srf_viz::tr("srf-map.maps.unload_the_map"), [this] { done(srf_viz::tr("srf-map.maps.unload"), model_.unload(), srf_viz::tr("srf-map.maps.the_map_is_unloaded")); });
+  add<tui::ActionItem>("u", srf_viz::i18n::tr_later("srf-map.maps.unload_the_map"), [this] { done(srf_viz::tr("srf-map.maps.unload"), model_.unload(), srf_viz::tr("srf-map.maps.the_map_is_unloaded")); });
   shown_maps_ = model_.maps();
-  if (shown_maps_.empty()) add<tui::InfoItem>(srf_viz::tr("srf-map.maps.no_saved_maps_map_list"));
+  if (shown_maps_.empty()) add<tui::InfoItem>(srf_viz::i18n::tr_later("srf-map.maps.no_saved_maps_map_list"));
   for (std::size_t i = 0; i < shown_maps_.size(); ++i) {
     const std::string name = shown_maps_[i].name;  // 글 = 이름 · origin/id (web · Qt 와 같다)
     add<tui::ActionItem>(i < 9 ? std::to_string(i + 1) : std::string(), name + map_id_text(shown_maps_, name, false), [this, name] { open_map(name); });

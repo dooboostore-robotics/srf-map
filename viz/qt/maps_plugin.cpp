@@ -43,6 +43,7 @@
 #include "srf_viz/qt/map_view.hpp"
 #include "srf_viz/qt/viz_model.hpp"
 #include "srf_viz/qt/viz_window.hpp"
+#include "srf_viz/qt/translator.hpp"
 
 namespace srf_map::viz {
 
@@ -65,7 +66,7 @@ auto to_focus(Work work) {
 template <class Work>
 void call_in_background(QPushButton* button, QLabel* status, Work work) {
   button->setEnabled(false);
-  status->setText(QObject::tr("srf-map.common.working"));
+  srf_viz::qt::say(status, "srf-map.common.working");
   run_in_background(button, to_focus(std::move(work)), [button, status](std::optional<QString> text, const std::string& error) {
     button->setEnabled(true);
     status->setText(text ? *text : QObject::tr("srf-map.common.failed").arg(QString::fromStdString(error)));
@@ -102,10 +103,10 @@ void MapsPlugin::initialize(VizHost& host) {
   }
   host_ = &host;
   register_codecs();  // map_catalog calls go to a robot over the peer network
-  dock_ = new QDockWidget(QObject::tr("srf-map.common.map"), &host.window());
+  dock_ = new QDockWidget(srf_viz::i18n::english("srf-map.common.map"), &host.window());
   dock_->setObjectName("mapsDock");
   dock_->setProperty("srfRoute", "targets");  // 패널 머리 줄: load · unload · 채우기는 대상 모두
-  dock_->setProperty("srfRouteNote", QObject::tr("srf-map.maps.save_delete_copy_only_to"));
+  dock_->setProperty("srfRouteNote", srf_viz::i18n::tr_later("srf-map.maps.save_delete_copy_only_to"));
   dock_->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
   dock_->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable |
                      QDockWidget::DockWidgetClosable);
@@ -118,13 +119,13 @@ void MapsPlugin::initialize(VizHost& host) {
   map_combo_ = new QComboBox(panel);
   map_combo_->addItem(QObject::tr("srf-map.maps.select_a_map"));
   map_combo_->setMinimumWidth(200);
-  grid->addWidget(new QLabel(QObject::tr("srf-map.common.map"), panel), 1, 0);
+  grid->addWidget(srf_viz::qt::say(new QLabel(panel), "srf-map.common.map"), 1, 0);
   grid->addWidget(map_combo_, 1, 1, 1, 2);
-  auto* load = new QPushButton(QObject::tr("srf-map.maps.load"), panel);
+  auto* load = srf_viz::qt::say(new QPushButton(panel), "srf-map.maps.load");
   grid->addWidget(load, 1, 3);
-  map_combo_->setToolTip(QObject::tr("srf-map.maps.name_origin_id_origin_the"));
+  srf_viz::qt::say(map_combo_, "srf-map.maps.name_origin_id_origin_the", "toolTip");
   // 지도 칸 바로 아래: 다른 로봇의 지도를 이 로봇으로 복사해 온다 (로봇이 여럿일 때만 보인다)
-  copy_button_ = new QPushButton(QObject::tr("srf-map.maps.copy_a_map_from_another"), panel);
+  copy_button_ = srf_viz::qt::say(new QPushButton(panel), "srf-map.maps.copy_a_map_from_another");
   copy_button_->setVisible(false);
   grid->addWidget(copy_button_, 7, 0, 1, 4);
   connect(copy_button_, &QPushButton::clicked, this, &MapsPlugin::open_copy_dialog);
@@ -142,7 +143,7 @@ void MapsPlugin::initialize(VizHost& host) {
     }
     const QString name = map_combo_->currentData().toString();
     if (name.isEmpty()) {
-      status_label_->setText(QObject::tr("srf-map.maps.choose_a_map_first"));
+      srf_viz::qt::say(status_label_, "srf-map.maps.choose_a_map_first");
       return;
     }
     call_for_targets(host_->model(), load, status_label_, [node, name] {
@@ -153,7 +154,7 @@ void MapsPlugin::initialize(VizHost& host) {
     });
   });
 
-  auto* save = new QPushButton(QObject::tr("srf-map.maps.save"), panel);
+  auto* save = srf_viz::qt::say(new QPushButton(panel), "srf-map.maps.save");
   grid->addWidget(save, 2, 1);
   connect(save, &QPushButton::clicked, this, [this, panel, save] {
     if (host_ == nullptr) {
@@ -175,8 +176,8 @@ void MapsPlugin::initialize(VizHost& host) {
     });
   });
 
-  auto* unload = new QPushButton(QObject::tr("srf-map.maps.unload"), panel);
-  auto* remove = new QPushButton(QObject::tr("srf-map.common.delete"), panel);
+  auto* unload = srf_viz::qt::say(new QPushButton(panel), "srf-map.maps.unload");
+  auto* remove = srf_viz::qt::say(new QPushButton(panel), "srf-map.common.delete");
   grid->addWidget(unload, 2, 0);
   grid->addWidget(remove, 2, 2);
   connect(unload, &QPushButton::clicked, this, [this, unload] {
@@ -194,7 +195,7 @@ void MapsPlugin::initialize(VizHost& host) {
     }
     const QString name = map_combo_->currentData().toString();
     if (map_combo_->currentIndex() <= 0 || name.isEmpty()) {
-      status_label_->setText(QObject::tr("srf-map.maps.choose_a_map_to_delete"));
+      srf_viz::qt::say(status_label_, "srf-map.maps.choose_a_map_to_delete");
       return;
     }
     if (QMessageBox::question(panel, QObject::tr("srf-map.maps.delete_map"),
@@ -240,14 +241,14 @@ void MapsPlugin::initialize(VizHost& host) {
   fills->setContentsMargins(0, 6, 0, 0);
   fill_title_ = new QLabel(fill_);
   fill_title_->setWordWrap(true);
-  fill_3d_ = new FillBox(QObject::tr("srf-map.common.3d_faces"), QObject::tr(kFill3dHelp), [this](std::string value) { set_fill("fill_holes_3d", value); }, fill_);
+  fill_3d_ = new FillBox(srf_viz::i18n::tr_later("srf-map.common.3d_faces"), kFill3dHelp, [this](std::string value) { set_fill("fill_holes_3d", value); }, fill_);
   auto* flat = new QWidget(fill_);
   auto* flat_row = new QHBoxLayout(flat);
   flat_row->setContentsMargins(0, 0, 0, 0);
   fill_2d_ = new QComboBox(flat);
-  fill_2d_->setAccessibleName(QObject::tr("srf-map.common.2d_map"));
-  flat->setToolTip(QObject::tr(kFill2dHelp));
-  flat_row->addWidget(new QLabel(QObject::tr("srf-map.common.2d_map"), flat));
+  srf_viz::qt::say(fill_2d_, "srf-map.common.2d_map", "accessibleName");
+  srf_viz::qt::say(flat, kFill2dHelp, "toolTip");
+  flat_row->addWidget(srf_viz::qt::say(new QLabel(flat), "srf-map.common.2d_map"));
   flat_row->addWidget(fill_2d_, 1);
   connect(fill_2d_, &QComboBox::activated, this, [this] { set_fill("fill_holes_2d", fill_2d_->currentData().toString().toStdString()); });
   fills->addWidget(fill_title_);
@@ -421,11 +422,11 @@ void MapsPlugin::open_copy_dialog() {
     if (robot != here) others.push_back(robot);
   }
   if (here.empty()) {
-    status_label_->setText(QObject::tr("srf-map.maps.choose_the_robot_that_gets"));
+    srf_viz::qt::say(status_label_, "srf-map.maps.choose_the_robot_that_gets");
     return;
   }
   if (others.empty()) {
-    status_label_->setText(QObject::tr("srf-map.maps.there_is_no_other_robot"));
+    srf_viz::qt::say(status_label_, "srf-map.maps.there_is_no_other_robot");
     return;
   }
   std::map<std::string, std::string> lists;
@@ -446,9 +447,9 @@ void MapsPlugin::open_copy_dialog() {
   auto* name_edit = new QLineEdit(dialog);
   auto* status = new QLabel(dialog);
   status->setWordWrap(true);
-  form->addRow(QObject::tr("srf-map.maps.robot"), robot_pick);
-  form->addRow(QObject::tr("srf-map.common.map"), map_pick);
-  form->addRow(QObject::tr("srf-map.maps.save_as"), name_edit);
+  form->addRow(srf_viz::qt::say(new QLabel(), "srf-map.maps.robot"), robot_pick);
+  form->addRow(srf_viz::qt::say(new QLabel(), "srf-map.common.map"), map_pick);
+  form->addRow(srf_viz::qt::say(new QLabel(), "srf-map.maps.save_as"), name_edit);
   form->addRow(status);
   const auto edited = std::make_shared<bool>(false);  // 이름을 손으로 고쳤으면 더 제안하지 않는다
   connect(name_edit, &QLineEdit::textEdited, dialog, [edited] { *edited = true; });
@@ -470,9 +471,9 @@ void MapsPlugin::open_copy_dialog() {
   fill();
 
   auto* actions = new QHBoxLayout();
-  auto* copy_use = new QPushButton(QObject::tr("srf-map.maps.copy_and_use"), dialog);
-  auto* copy_only = new QPushButton(QObject::tr("srf-map.maps.copy_only"), dialog);
-  auto* cancel = new QPushButton(QObject::tr("srf-map.common.cancel"), dialog);
+  auto* copy_use = srf_viz::qt::say(new QPushButton(dialog), "srf-map.maps.copy_and_use");
+  auto* copy_only = srf_viz::qt::say(new QPushButton(dialog), "srf-map.maps.copy_only");
+  auto* cancel = srf_viz::qt::say(new QPushButton(dialog), "srf-map.common.cancel");
   actions->addWidget(copy_use);
   actions->addWidget(copy_only);
   actions->addWidget(cancel);
@@ -483,11 +484,11 @@ void MapsPlugin::open_copy_dialog() {
     const std::string name = map_pick->currentData().toString().toStdString();
     const QString as = name_edit->text().trimmed();
     if (name.empty()) {
-      status->setText(QObject::tr("srf-map.maps.choose_a_map_to_copy"));
+      srf_viz::qt::say(status, "srf-map.maps.choose_a_map_to_copy");
       return;
     }
     if (as.isEmpty() || as.contains('/') || as.contains('\\')) {
-      status->setText(QObject::tr("srf-map.maps.the_name_is_empty_or"));
+      srf_viz::qt::say(status, "srf-map.maps.the_name_is_empty_or");
       return;
     }
     if (std::find(mine.begin(), mine.end(), as.toStdString()) != mine.end() &&
@@ -495,7 +496,7 @@ void MapsPlugin::open_copy_dialog() {
       return;
     }
     for (auto* button : {copy_use, copy_only, cancel}) button->setEnabled(false);
-    status->setText(QObject::tr("srf-map.maps.copying_a_large_map_takes"));
+    srf_viz::qt::say(status, "srf-map.maps.copying_a_large_map_takes");
     // shortcut: 진행 중 창을 닫으면 복사는 끝까지 돌고 결과만 버린다, 취소가 필요하면 copy_map_files 에 멈춤 표시를 넘긴다
     run_in_background(dialog, [node = &host_->model().node(), from, here, name, as = as.toStdString(), use] {
       copy_map_files(node->context(), srf_engine::net::app_named(from), srf_engine::net::app_named(here), name, as);

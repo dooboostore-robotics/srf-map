@@ -2,7 +2,6 @@
 
 #include <QCheckBox>
 #include <QElapsedTimer>
-#include <QHash>
 #include <QPointer>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -178,25 +177,10 @@ struct Surface {
   bool dirty = false, mesh_dirty = false;
 };
 
-// 메인 3D 장면에 점으로 겹쳐 그리기 (web 'Live 3D' · 'Loaded 3D' 도구). 색을 4비트로 묶어 묶음마다 한 번 그린다 (web CPU 길과 같다).
-// shortcut: 장면에는 최대 kScenePoints 점만 (stride) — SceneView 가 CPU QPainter 라 점마다 투영이 든다, 코어에 점 묶음 그리기가 생기면 다 그린다.
+// 메인 3D 장면에 점으로 겹쳐 그리기 (web 'Live 3D' · 'Loaded 3D' 도구)
 void draw_scene_points(const PointCloudView& view, QPainter& painter, const std::function<std::optional<QPointF>(double, double, double)>& at) {
-  constexpr std::size_t kScenePoints = 30000;
-  std::size_t total = 0;
-  for (const std::size_t layer : {kLoaded, kLive}) total += view.layer_visible(layer) ? view.layer(layer).count() : 0;
-  if (total == 0) return;
-  const std::size_t stride = std::max<std::size_t>(1, total / kScenePoints);
-  QHash<std::uint32_t, QVector<QPointF>> buckets;
   for (const std::size_t layer : {kLoaded, kLive}) {
-    if (!view.layer_visible(layer)) continue;
-    const ColorPoints& s = view.layer(layer);
-    for (std::size_t i = 0; i < s.count(); i += stride) {
-      if (const auto p = at(s.xyz[i * 3], s.xyz[i * 3 + 1], s.xyz[i * 3 + 2])) buckets[s.rgb[i] & 0xf0f0f0u].push_back(*p);
-    }
-  }
-  for (auto it = buckets.cbegin(); it != buckets.cend(); ++it) {
-    painter.setPen(QPen(QColor::fromRgb(it.key() | 0x080808u), 2));
-    painter.drawPoints(it.value().constData(), static_cast<int>(it.value().size()));
+    if (view.layer_visible(layer)) srf_viz::qt::draw_points(painter, at, view.layer(layer));
   }
 }
 
@@ -377,8 +361,8 @@ void MapSurfacePlugin::initialize(VizHost& host) {
     if (guard && *in_scene && !guard->solid_ready()) draw_scene_points(*guard, painter, at);
   });
   // 상자 · 면은 뒤를 다 가리므로 경로 · 로봇 아래에
-  host.scene().add_underlay([guard, in_scene, scene = &host.scene()](QPainter& painter, const QMatrix4x4& map_to_clip) {
-    if (guard && *in_scene && guard->solid_ready()) guard->draw_solid_in(painter, map_to_clip, scene->size());
+  host.scene().add_underlay([guard, in_scene](QPainter& painter, const QMatrix4x4& map_to_clip) {
+    if (guard && *in_scene && guard->solid_ready()) guard->draw_solid_in(painter, map_to_clip, painter.window().size());
   });
   tab_ = new QWidget();
   auto* box = new QVBoxLayout(tab_);

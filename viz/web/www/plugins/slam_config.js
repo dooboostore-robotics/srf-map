@@ -119,7 +119,7 @@ export function saveFill(host, parent, refresh) {
       const replies = await host.rpcTargets('params/set', { node, parameters: { [name]: value } });  // 대상 모두에게 (start SLAM 과 같다)
       one.busy(false);
       const failed = replies.filter(({ value: answer }) => !answer?.results?.[0]?.successful);
-      one.error = failed.length ? t((tr) => failed.map(({ origin, value: answer, error }) => `${host.appLabel(origin) || 'robot'}: ${error?.message || answer?.results?.[0]?.reason || tr('srf-map.common.no_answer')}`).join(' · ')) : '';
+      one.error = failed.length ? t((tr) => failed.map(({ origin, value: answer, error }) => `${host.appLabel(origin) || tr('srf-map.maps.robot_2')}: ${error?.message || answer?.results?.[0]?.reason || tr('srf-map.common.no_answer')}`).join(' · ')) : '';
       refresh();
     }) };
     one.line.style.cssText = 'display:block;padding:3px 0';

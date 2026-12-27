@@ -124,7 +124,7 @@ function nodeFill(parent, label, help, node, late = () => false) {
   const show = () => { control.line.hidden = !fill.value; control.render(fill, error); };
   const failures = (replies) => replies.map(({ origin, value, error: failed }) => {
     const result = value?.results?.[0];
-    return result?.successful ? '' : t((tr) => `${host.appLabel(origin) || 'robot'}: ${failed?.message || result?.reason || tr('srf-map.common.no_answer')}`);
+    return result?.successful ? '' : t((tr) => `${host.appLabel(origin) || tr('srf-map.maps.robot_2')}: ${failed?.message || result?.reason || tr('srf-map.common.no_answer')}`);
   }).filter(Boolean).join(' · ');
   const change = (value) => ({ node: node(), parameters: { fill_holes: value } });
   async function read() {

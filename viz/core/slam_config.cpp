@@ -69,6 +69,7 @@ SlamConfigReader::~SlamConfigReader() { diagnostics_.cancel(); }
 
 SlamConfig SlamConfigReader::read(const std::string& app, bool fresh) {
   const auto wanted = app.empty() ? srf_engine::net::AppFilter{} : srf_engine::net::parse_app(app);
+  srf_engine::net::refuse_nodes(wanted, "slam/config");
   std::lock_guard<std::mutex> lock(mutex_);
   std::set<std::uint64_t> here;
   if (const auto* network = context_.peer_network())

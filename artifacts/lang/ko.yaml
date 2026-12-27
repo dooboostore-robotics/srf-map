@@ -1,4 +1,4 @@
-extends: default.yaml
+extends: ./default.yaml
 translation:
   "srf-map.common.2d_map": "2D 지도"
   "srf-map.common.3d_faces": "3D 면"

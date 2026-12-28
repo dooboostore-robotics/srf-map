@@ -36,7 +36,7 @@ sequenceDiagram
 
 1. **형식 확인**: `image_format` 은 `pgm`, `map_mode` 는 `trinary` 여야 한다. 하나라도 다르면 바로 실패한다.
 2. **지도 받기**: `map_topic` (비우면 `map`) 을 **latched QoS 로 잠깐 구독한다**. latched 토픽이라 이미 나온 지도가 바로 있다. 이 토픽은 여러 노드가 낼 수 있다 (map_server 는 불러온 지도, cartographer 는 만드는 지도): **마지막에 나온 것을 저장한다**. 아직 하나도 없으면 `save_map_timeout` 초 안에 처음 온 것을 저장하고, 안 오면 실패한다.
-   - `map` 은 늘 구독하기도 한다. 그래서 다른 App 의 지도도 저장하기 전에 와 있다. 어느 App 이 냈든 가장 새것을 저장한다. 다른 `map_topic` 은 그렇지 않다: 여러 노드가 내는 다른 App 의 것이면 처음 온 것을 저장한다.
+   - `map` 은 늘 구독하기도 한다. 그래서 다른 App 의 지도도 저장하기 전에 와 있다. 어느 App 이 냈든 가장 새것을 저장한다: cartographer 를 PC 에 맡긴 로봇도 있다. relay 로 다른 로봇의 `map` 을 받는 App 에서는 그 지도가 저장될 수 있다. 다른 `map_topic` 은 그렇지 않다: 여러 노드가 내는 다른 App 의 것이면 처음 온 것을 저장한다.
 3. **경로**: `map_url` (비우면 `map`) 에서 `.yaml` 확장자를 뗀다. 절대 경로는 그대로 쓰고, 상대 경로는 `maps_directory / url` 이 된다.
 4. **문턱값**: 요청의 `free_thresh`/`occupied_thresh` 가 0 보다 크면 그것을, 아니면 파라미터 기본값을 쓴다.
 5. **쓰기**: [map_io](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_io_KO.md) 의 `save_map` 으로 `<path>.pgm` 과 `<path>.yaml` 을 쓴다 (필요하면 폴더를 만든다).

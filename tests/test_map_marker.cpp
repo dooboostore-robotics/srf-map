@@ -1,4 +1,6 @@
 // 지도 마커·구역 (map_marker): 3D 구역 판정, 파일, 노드 서비스·수명, 지도와 묶기, 코덱.
+#include <unistd.h>
+
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -72,7 +74,7 @@ MapMarkers sample() {
 }
 
 fs::path temp_dir(const std::string& tag) {
-  const fs::path path = fs::temp_directory_path() / ("srf_map_marker_" + tag);
+  const fs::path path = fs::temp_directory_path() / ("srf_map_marker_" + std::to_string(getpid()) + "_" + tag);
   fs::remove_all(path);
   fs::create_directories(path);
   return path;

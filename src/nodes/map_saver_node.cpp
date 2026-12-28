@@ -37,7 +37,7 @@ MapSaverNode::MapSaverNode(srf_engine::Context& context, std::string name, std::
       [this](const srf_map::SaveMapRequest& request) {
         return save(request);
       });
-  // 다른 App 의 지도는 구독하는 동안에만 온다: 저장할 때 이미 와 있게 늘 구독한다 (쓰는 것은 save() 가 남은 값에서)
+  // 다른 App 의 지도 (cartographer 를 PC 에서 돌린다) 는 구독하는 동안에만 온다: 저장할 때 이미 와 있게 늘 구독한다 (쓰는 것은 save() 가 남은 값에서)
   subscribe<srf_engine::msgs::OccupancyGrid>("map", [](const srf_engine::msgs::OccupancyGrid&) {}, srf_engine::QOS_LATCHED);
   if (!splats_save_service_.value().empty()) create_wall_timer(1.0, [this] { publish_diagnostics(); });  // 녹화 재생이 끝나 시계가 멈춰도
   if (const std::string topic = declare_parameter<std::string>("map_surface_topic", std::string(srf_engine::MAP_SURFACE_TOPIC_NAME), srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true}).value(); !topic.empty()) {

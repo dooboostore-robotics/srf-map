@@ -1,4 +1,6 @@
 // Map 화면 시험 (srf-nav 없이): 목록 · 불러오기 · 내려놓기 · 저장 이름 · 지우기 확인 · 채우기가 정말 서비스로 나가는지, 로봇에서 로봇으로 복사
+#include <unistd.h>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -178,7 +180,7 @@ SRF_TEST(slam_config_reads_the_nodes_of_the_running_app) {
 //   덮어쓰면 옛 지도의 3D · 금지 구역이 섞이지 않고 (.bak 으로 남는다), 도중에 끊기면 옛 지도가 그대로다
 SRF_TEST(map_copy_takes_every_file_of_the_map) {
   namespace fs = std::filesystem;
-  const fs::path root = fs::temp_directory_path() / "srf_map_viz_copy", there = root / "office-2";
+  const fs::path root = fs::temp_directory_path() / ("srf_map_viz_copy_" + std::to_string(getpid())), there = root / "office-2";
   fs::remove_all(root);
   fs::create_directories(there);
   srf_engine::Context::Options options[3];

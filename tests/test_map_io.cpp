@@ -1,3 +1,5 @@
+#include <unistd.h>
+
 #include <filesystem>
 #include <string>
 
@@ -14,7 +16,7 @@ SRF_TEST(map_io_save_and_load_roundtrip) {
   grid.info.origin.position = {-1.0, 2.0, 0.0};
   grid.info.origin.orientation.w = 1.0;
   grid.data = {0, 100, -1, 50, 0, -1};
-  const auto directory = std::filesystem::temp_directory_path() / "srf_map_io_test";
+  const auto directory = std::filesystem::temp_directory_path() / ("srf_map_io_test_" + std::to_string(getpid()));
   std::filesystem::remove_all(directory);
   const std::string yaml = srf_map::save_map(grid, (directory / "map").string());
   CHECK(std::filesystem::exists(yaml));

@@ -1,5 +1,7 @@
 // MapCatalogNode with the map_marker node: markers follow the loaded map, and the start marker / tracked pose seed the
 // initial pose. Moved from srf-engine's test_map_marker.cpp along with the map nodes.
+#include <unistd.h>
+
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -78,7 +80,7 @@ MapMarkers sample() {
 }
 
 fs::path temp_dir(const std::string& tag) {
-  const fs::path path = fs::temp_directory_path() / ("srf_map_marker_" + tag);
+  const fs::path path = fs::temp_directory_path() / ("srf_map_marker_" + std::to_string(getpid()) + "_" + tag);
   fs::remove_all(path);
   fs::create_directories(path);
   return path;

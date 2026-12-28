@@ -1,3 +1,5 @@
+#include <unistd.h>
+
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -44,7 +46,7 @@ srf_engine::msgs::OccupancyGrid make_grid(int width, int height) {
 }
 
 fs::path temp_dir(const std::string& tag) {
-  const fs::path path = fs::temp_directory_path() / ("srf_map_nodes_" + tag);
+  const fs::path path = fs::temp_directory_path() / ("srf_map_nodes_" + std::to_string(getpid()) + "_" + tag);
   fs::remove_all(path);
   fs::create_directories(path);
   return path;
@@ -591,31 +593,33 @@ SRF_TEST(map_saver_saves_the_newest_map_of_two_nodes) {
   fs::remove_all(directory);
 }
 
-// 지도를 내는 App 이 따로 있어도 같다: 두 노드의 지도가 차례로 오니, 늘 구독해 저장할 때는 둘 다 와 있다
-SRF_TEST(map_saver_saves_the_newest_map_of_another_app) {
-  const fs::path directory = temp_dir("saver_remote");
+// cartographer 를 PC 의 App 에서 돌리는 로봇 (SRF_RECYCLING_WS_SLAM_REMOTE=1): map_server · map_saver 만 로봇에 있다. 다른 App 이 냈어도 가장 새것을 적는다
+SRF_TEST(map_saver_saves_the_map_that_another_app_makes) {
+  const fs::path directory = temp_dir("saver_remote_slam");
+  srf_map::save_map(make_grid(30, 20), (directory / "stored").string());
   srf_engine::Context::Options options;
   options.network.name = "robot", options.network.host = "127.0.0.1", options.network.port = 0, options.network.announce = false, options.network.security = false;
   srf_engine::Context robot(options);
-  srf_engine::Node server(robot, "map_server"), slam(robot, "cartographer_node");
-  server.publish("map", make_grid(30, 20), srf_engine::QOS_LATCHED);
-  slam.publish("map", make_grid(16, 12), srf_engine::QOS_LATCHED);
+  srf_map::MapServerNode server(robot, "map_server", {{"maps_directory", directory.string()}});
+  srf_map::MapSaverNode saver(robot, "map_saver", {{"maps_directory", directory.string()}});
   srf_engine::Context::Options client;
   client.network.name = "pc", client.network.security = false;
   client.network.add_server("127.0.0.1", robot.peer_network()->port());
   srf_engine::Context pc(client);
-  srf_map::MapSaverNode saver(pc, "map_saver", {{"maps_directory", directory.string()}});
+  srf_engine::Node slam(pc, "cartographer_node");
   std::atomic<std::uint32_t> width{0};
-  pc.topics().subscribe<srf_engine::msgs::OccupancyGrid>("map", [&](const srf_engine::msgs::OccupancyGrid& m) { width = m.info.width; }, srf_engine::QOS_LATCHED);
-  const auto save_when = [&](std::uint32_t arrived) {
+  robot.topics().subscribe<srf_engine::msgs::OccupancyGrid>("map", [&](const srf_engine::msgs::OccupancyGrid& m) { width = m.info.width; }, srf_engine::QOS_LATCHED);
+  const auto saved_when = [&](std::uint32_t arrived) {
     for (int i = 0; i < 1000 && width != arrived; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     srf_map::SaveMapRequest request;
     request.map_url = "saved";
     return saver.save(request).result ? srf_map::load_map((directory / "saved.yaml").string()).info.width : 0U;
   };
-  CHECK_EQ(16u, save_when(16));
-  server.publish("map", make_grid(40, 20), srf_engine::QOS_LATCHED);
-  CHECK_EQ(40u, save_when(40));
+  CHECK_EQ(srf_map::LoadMapResponse::RESULT_SUCCESS, server.load("stored.yaml").result);
+  slam.publish("map", make_grid(16, 12), srf_engine::QOS_LATCHED);  // 로봇이 지난 지도를 되살린 뒤 PC 가 새로 만든다
+  CHECK_EQ(16u, saved_when(16));
+  CHECK_EQ(srf_map::LoadMapResponse::RESULT_SUCCESS, server.load("stored.yaml").result);
+  CHECK_EQ(30u, saved_when(30));
   fs::remove_all(directory);
 }
 

@@ -22,12 +22,14 @@
 #include <cmath>
 #include <cstdlib>
 #include <mutex>
+#include <optional>
 #include <set>
 
 #include "core/marker_draw.hpp"
 #include "core/marker_form.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_viz/core/i18n.hpp"
+#include "srf_viz/qt/background.hpp"
 #include "srf_viz/qt/map_view.hpp"
 #include "srf_viz/qt/scene_view.hpp"
 #include "srf_viz/qt/viz_model.hpp"
@@ -318,12 +320,12 @@ void MarkersPlugin::initialize(VizHost& host) {
   connect(apply, &QPushButton::clicked, this, [this] { send_upsert(); });
   connect(remove, &QPushButton::clicked, this, [this] { remove_selected(); });
   connect(save, &QPushButton::clicked, this, [this] {
-    try {
-      const auto r = host_->model().node().call_service<msgs::String, msgs::Bool>("map_marker/save", msgs::String{""});  // 빈 경로 = 지금 지도의 markers.yaml
-      srf_viz::qt::say(status_, r.data ? srf_viz::i18n::tr_later("srf-map.markers.saved_markers_yaml_of_the") : srf_viz::i18n::tr_later("srf-map.markers.not_saved_load_a_map"));
-    } catch (const std::exception& e) {
-      status_->setText(QObject::tr("srf-map.common.not_saved").arg(QString::fromStdString(srf_engine::i18n::local_message(e))));
-    }
+    srf_viz::qt::run_in_background(status_, [&node = host_->model().node()] {
+      return node.call_service<msgs::String, msgs::Bool>("map_marker/save", msgs::String{""}).data;  // 빈 경로 = 지금 지도의 markers.yaml
+    }, [this](std::optional<bool> ok, const std::string& error) {
+      if (!ok) status_->setText(QObject::tr("srf-map.common.not_saved").arg(QString::fromStdString(error)));
+      else srf_viz::qt::say(status_, *ok ? srf_viz::i18n::tr_later("srf-map.markers.saved_markers_yaml_of_the") : srf_viz::i18n::tr_later("srf-map.markers.not_saved_load_a_map"));
+    });
   });
   status_ = new QLabel("", panel);
   status_->setWordWrap(true);
@@ -526,7 +528,7 @@ void MarkersPlugin::select_row(int row) {
   }
 }
 
-bool MarkersPlugin::send_upsert() {
+void MarkersPlugin::send_upsert() {
   std::set<std::string> used;
   for (const auto& m : state_->shown.markers) used.insert(m.name);
   for (const auto& z : state_->shown.zones) used.insert(z.name);
@@ -536,21 +538,21 @@ bool MarkersPlugin::send_upsert() {
   const auto request = make_upsert(form, used, error);
   if (!request) {
     status_->setText(QObject::tr("srf-map.markers.wrong_input").arg(QString::fromStdString(error)));
-    return false;
+    return;
   }
-  try {
-    const auto r = host_->model().node().call_service<msgs::MapMarkers, msgs::Bool>("map_marker/upsert", *request);
-    const std::string& name = request->markers.empty() ? request->zones[0].name : request->markers[0].name;
-    status_->setText(r.data ? QObject::tr("srf-map.markers.set").arg(QString::fromStdString(name)) : QObject::tr("srf-map.markers.failed"));
-    if (r.data && request->markers.empty() && form.shape == "polygon") {  // 다각형 완료 — 찍던 점을 비운다
+  srf_viz::qt::run_in_background(status_, [&node = host_->model().node(), request = *request] {
+    return node.call_service<msgs::MapMarkers, msgs::Bool>("map_marker/upsert", request).data;
+  }, [this, name = request->markers.empty() ? request->zones[0].name : request->markers[0].name, polygon = request->markers.empty() && form.shape == "polygon", draft = draft_](std::optional<bool> ok, const std::string& failure) {
+    if (!ok) {
+      status_->setText(QObject::tr("srf-map.common.failed").arg(QString::fromStdString(failure)));
+      return;
+    }
+    status_->setText(*ok ? QObject::tr("srf-map.markers.set").arg(QString::fromStdString(name)) : QObject::tr("srf-map.markers.failed"));
+    if (*ok && polygon && draft_ == draft) {  // 다각형 완료 — 찍던 점을 비운다 (그 사이 새로 찍었으면 둔다)
       draft_.clear();
       host_->map_view().update();
     }
-    return r.data;
-  } catch (const std::exception& e) {
-    status_->setText(QObject::tr("srf-map.common.failed").arg(QString::fromStdString(srf_engine::i18n::local_message(e))));
-    return false;
-  }
+  });
 }
 
 void MarkersPlugin::remove_selected() {
@@ -560,12 +562,12 @@ void MarkersPlugin::remove_selected() {
     return;
   }
   if (QMessageBox::question(dock_, QObject::tr("srf-map.common.delete"), QObject::tr("srf-map.markers.delete").arg(name)) != QMessageBox::Yes) return;
-  try {
-    const auto r = host_->model().node().call_service<msgs::String, msgs::Bool>("map_marker/remove", msgs::String{name.toStdString() + ","});
-    status_->setText(r.data ? QObject::tr("srf-map.common.deleted").arg(name) : QObject::tr("srf-map.common.not_deleted"));
-  } catch (const std::exception& e) {
-    status_->setText(QObject::tr("srf-map.common.not_deleted_2").arg(QString::fromStdString(srf_engine::i18n::local_message(e))));
-  }
+  srf_viz::qt::run_in_background(status_, [&node = host_->model().node(), names = name.toStdString() + ","] {
+    return node.call_service<msgs::String, msgs::Bool>("map_marker/remove", msgs::String{names}).data;
+  }, [this, name](std::optional<bool> ok, const std::string& error) {
+    if (!ok) status_->setText(QObject::tr("srf-map.common.not_deleted_2").arg(QString::fromStdString(error)));
+    else status_->setText(*ok ? QObject::tr("srf-map.common.deleted").arg(name) : QObject::tr("srf-map.common.not_deleted"));
+  });
 }
 
 }  // namespace srf_map::viz

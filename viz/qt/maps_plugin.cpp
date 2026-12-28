@@ -58,22 +58,13 @@ using namespace srf_viz::qt;  // the viewer API (VizHost, VizModel, MapView2D, S
 namespace {
 using srf_engine::net::detail::PublishTargetScope;
 
-// 화면 스레드의 대상 (보는 로봇 — VizModel::set_focus_robot 이 화면 스레드에 건다) 을 작업 스레드에도 건다
-template <class Work>
-auto to_focus(Work work) {
-  return [target = srf_engine::net::detail::publish_target(), work = std::move(work)]() mutable {
-    const PublishTargetScope scope(target);
-    return work();
-  };
-}
-
 // 서비스 호출을 작업 스레드로 (원격 로봇이 늦게 답해도 화면이 안 멈춘다): 도는 동안 버튼을 막고 "처리 중", 끝나면 결과 글.
 // owner = 버튼 — 패널이 먼저 사라지면 결과는 버린다 (상태 글도 같은 패널에 있다).
 template <class Work>
 void call_in_background(QPushButton* button, QLabel* status, Work work) {
   button->setEnabled(false);
   srf_viz::qt::say(status, "srf-map.common.working");
-  run_in_background(button, to_focus(std::move(work)), [button, status](std::optional<QString> text, const std::string& error) {
+  run_in_background(button, std::move(work), [button, status](std::optional<QString> text, const std::string& error) {
     button->setEnabled(true);
     status->setText(text ? *text : QObject::tr("srf-map.common.failed").arg(QString::fromStdString(error)));
   });
@@ -93,7 +84,8 @@ auto with_retries(Call call) {
       auto response = call();
       if (response.result || tries == 3) return response;
     } catch (const std::exception&) {
-      if (tries == 3) throw;
+      const auto* closing = srf_engine::net::detail::call_stop();
+      if (tries == 3 || (closing != nullptr && *closing)) throw;
     }
     std::this_thread::sleep_for(std::chrono::seconds(1));
   }

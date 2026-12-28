@@ -36,7 +36,7 @@ class MarkersPlugin final : public QObject, public srf_viz::qt::VizPlugin {
  private:
   struct State;
   void refresh();
-  bool send_upsert();
+  void send_upsert();
   void start_pick();
   void stop_pick(const QString& status);
   void on_pick(QPointF point);

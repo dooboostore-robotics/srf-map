@@ -36,7 +36,7 @@ sequenceDiagram
 
 1. **Format check**: fails immediately unless `image_format` is `pgm` and `map_mode` is `trinary`.
 2. **Get the map**: **briefly subscribes with latched QoS** to `map_topic` (`map` if empty). Because the topic is latched, the maps already published are there right away. Several nodes may publish the topic (map_server the loaded map, cartographer the one being built): **the one published last is saved**. When there is none yet, the first to arrive within `save_map_timeout` seconds is saved, or the save fails.
-   - `map` is also subscribed all the time, so the maps of another App are here before a save. Another `map_topic` is not: from another App with several publishing nodes, the first to arrive is saved.
+   - `map` is also subscribed all the time, so the maps of another App are here before a save. The newest counts whichever App published it. Another `map_topic` is not: from another App with several publishing nodes, the first to arrive is saved.
 3. **Path**: strips a `.yaml` extension from `map_url` (`map` if empty). Absolute paths are used as is; relative paths become `maps_directory / url`.
 4. **Thresholds**: uses the request's `free_thresh`/`occupied_thresh` if greater than 0, otherwise the parameter defaults.
 5. **Write**: writes `<path>.pgm` and `<path>.yaml` with [map_io](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_io.md)'s `save_map` (creating the folder if needed).

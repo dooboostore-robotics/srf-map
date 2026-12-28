@@ -1,17 +1,35 @@
-import { say, t, tr } from '../i18n.js';
-import { init as initSurface } from './map_surface.js';  // 3D 지도 (map_surface) 도 Map 플러그인이 같이 그린다
+import { t, tr } from 'srf-viz/i18n';
+import defineFloorMap, { type FloorMap } from './FloorMap.ts';
+import { init as initSurface, type SurfaceHost, type SurfaceOptions } from './map_surface.ts';  // 3D 지도 (map_surface) 도 Map 플러그인이 같이 그린다
 // 지도 표시 (srf-map): map 토픽 (nav_msgs/OccupancyGrid) — 2D 는 이미지 (벽 어두움 · 빈 곳 밝음 · 모름 투명), 3D 는 점.
 // slam_status 가 오는데 mapping · localization 이 아니면 (idle) 래치된 옛 지도를 숨긴다. Fit 은 지도 전체를 맞춘다.
 // ---- srf-viz 코어 app.js 에서 옮긴 그리기 함수가 그대로 돌게, 코어의 전역 이름을 host 로 잇는다 ----
-let host = null;
-let context3d = null, camera3d = null, canvas3d = null, drawPoints3d = null;
-const topic = (name) => host.latest(name);
-const frameTransform = (...args) => host.frameTransform(...args);
-const yawOf = (...args) => host.yawOf(...args);
-function bindHost(viewerHost) {
+type Grid = SrfViz.Grid & { _canvas?: HTMLCanvasElement; _points?: GridPoints };
+/** 칸의 가운데 (지도 원점에서 m) 와 종류: 0 모름 · 1 빈 곳 · 2 벽 */
+type GridPoints = { xs: Float32Array; ys: Float32Array; cls: Uint8Array; gpu?: Parameters<SrfViz.View3d['drawPoints']>[0] };
+type Ids = { origin?: string; id?: string };
+/** map_list 의 한 줄 */
+export type SavedMap = Ids & { name: string; mesh?: boolean; splats?: number };
+type MapHost = {
+  onTopic(name: 'map_list' | 'map_name', callback: (message: SrfViz.Messages[2], origin: string) => void, options: SrfViz.TopicOptions): () => void;
+  latest(name: 'map'): Grid | undefined;
+  latest(name: 'slam_status'): SrfViz.Messages[2] | undefined;
+  rpc(method: 'map/image', params: { name: string; offset: number }, timeoutMs: number, app: string): Promise<{ ok: boolean; message?: string; yaml?: string; total: number; pgm?: string }>;
+  /** 바닥에 깔 지도: undefined = 로봇마다 자기 것 · 꼬리표 = 그 로봇의 것 · 'static' = 플러그인이 그린다 */
+  setMapSource(source?: string): void;
+  mapSource(): string | undefined;
+  /** 로봇 줄에 덧붙일 것 */
+  setViewAppExtra(extra: (origin: string) => { note: SrfViz.Said; tone: string }): void;
+} & SurfaceHost;
+
+let host: MapHost;
+let context3d: CanvasRenderingContext2D, camera3d: SrfViz.View3d['camera'], canvas3d: { clientWidth: number; clientHeight: number }, drawPoints3d: SrfViz.View3d['drawPoints'];
+const frameTransform = (frame: string) => host.frameTransform(frame);
+const yawOf = (q: Parameters<SrfViz.Host['yawOf']>[0]) => host.yawOf(q);
+function bindHost(viewerHost: MapHost) {
   host = viewerHost;
 }
-const in3d = (draw) => (ctx, info) => {
+const in3d = (draw: () => void) => (ctx: CanvasRenderingContext2D, info: SrfViz.View3d) => {
   drawPoints3d = info.drawPoints;  // 코어가 주는 GPU 점 그리기 (없는 코어면 undefined → CPU)
   context3d = ctx;
   camera3d = info.camera;
@@ -19,13 +37,13 @@ const in3d = (draw) => (ctx, info) => {
   draw();
 };
 
-function mapCanvas(grid) {
+function mapCanvas(grid: Grid) {
   if (grid._canvas) return grid._canvas;
   if (!grid.width || !grid.height) return null;
   const image = document.createElement('canvas');
   image.width = grid.width;
   image.height = grid.height;
-  const imageContext = image.getContext('2d');
+  const imageContext = image.getContext('2d')!;
   const imageData = imageContext.createImageData(grid.width, grid.height);
   const pixels = imageData.data;
   for (let y = 0; y < grid.height; ++y) {
@@ -46,7 +64,7 @@ function mapCanvas(grid) {
   return image;
 }
 
-function mapPointCache(grid) {
+function mapPointCache(grid: Grid) {
   if (grid._points) return grid._points;
   const stride = Math.max(1, Math.floor(Math.sqrt((grid.width * grid.height) / 20000)));
   const xs = [];
@@ -66,8 +84,8 @@ function mapPointCache(grid) {
 
 // 3D 맵: 모르는 곳=어두운 회색, 빈 곳=밝은 회색, 벽=흰색 점 (Qt Viz와 동일)
 
-function draw3dMapPoints(given) {
-  const grid = given || topic('map');
+function draw3dMapPoints(given?: Grid) {
+  const grid = given || host.latest('map');
   if (!grid || !grid.width || !grid.height) return;
   const frame = frameTransform(grid.header.frame);
   if (!frame) return;
@@ -128,7 +146,7 @@ function draw3dMapPoints(given) {
   }
 }
 
-export function init(viewerHost, entry) {
+export function map(viewerHost: MapHost, entry?: { options?: SurfaceOptions }) {
   bindHost(viewerHost);
   initSurface(viewerHost, entry?.options);
   const visible = () => {
@@ -152,7 +170,7 @@ export function init(viewerHost, entry) {
     draw2d() { if (visible()) host.draw.grid2d('map', mapCanvas, 1.0); },
     draw3d: in3d(() => { if (visible()) draw3dMapPoints(); }),
   });
-  if (host.addSceneControl && host.apps) initMapPicker();
+  initMapPicker();
 }
 
 // ---- 여러 로봇을 한 지도 위에: 2D · 3D 오른쪽 아래 "지도" 고르기 ----
@@ -161,37 +179,30 @@ export function init(viewerHost, entry) {
 //   그 지도를 불러와 쓰는 로봇이 있으면 그 로봇의 지도 (map 토픽) 를, 아무도 안 쓰면 저장된 지도 (map.pgm) 를 받아 와 그린다.
 //   shortcut: 로봇마다 map 좌표가 같다고 본다 (같은 지도를 불러와 localization 한 로봇끼리만 맞는다), 받아 온 저장 지도는 2D 칸만 (3D 표면 없음)
 function initMapPicker() {
-  const lists = new Map(), ids = new Map(), loaded = new Map();  // 로봇 꼬리표 → 지도 이름들 · {이름: {origin, id}} · 불러온 지도 이름
-  const label = (origin) => host.appLabel?.(origin) || origin;
-  const short = (v) => String(v || '').slice(0, 6);
+  const lists = new Map<string, string[]>(), ids = new Map<string, Record<string, Ids>>(), loaded = new Map<string, string>();  // 로봇 꼬리표 → 지도 이름들 · {이름: {origin, id}} · 불러온 지도 이름
+  const label = (origin: string) => host.appLabel(origin) || origin;
+  const short = (v?: string) => String(v || '').slice(0, 6);
 
-  const box = document.createElement('div');
-  const title = document.createElement('div');
-  title.className = 'view-map-title';
-  say(title, t('srf-map.map.floor_map_one_for_all'));
-  const select = document.createElement('select');
-  const note = document.createElement('div');
-  note.className = 'view-map-note';
-  box.append(title, select, note);
-  host.addSceneControl(box);
+  const panel = document.createElement(defineFloorMap(window)) as FloorMap;
 
-  let choices = new Map();  // 값 → { kind: 'own' | 'live' | 'map', origin?, name?, robots: [{origin, name}], ids? }
+  type Choice = { kind: 'own' } | { kind: 'live'; origin: string; robots: { origin: string; name?: undefined }[] } | { kind: 'map'; ids?: Ids; robots: { origin: string; name: string }[] };
+  let choices = new Map<string, Choice>(), picked = 'own';  // 고르는 칸의 값 → 고른 것 · 지금 값
   // 고른 것 (주소의 floor): 'live,로봇' = 그 로봇의 지금 지도, 'map,로봇,지도 이름,origin,id' = 저장된 지도. null = 로봇마다 자기 지도
-  const nameOf = (origin) => origin.split('#')[0];
+  const nameOf = (origin: string) => origin.split('#')[0];
   const [kind, robot, name, mapOrigin, mapId] = host.router.getSearchParams().getAll('floor');
-  let pick = kind === 'live' || kind === 'map' ? { kind, robot, name, ids: mapId ? { origin: mapOrigin, id: mapId } : null } : null;
+  let pick: { kind: 'live' | 'map'; robot: string; name?: string; ids?: Ids | null } | null = kind === 'live' || kind === 'map' ? { kind, robot, name, ids: mapId ? { origin: mapOrigin, id: mapId } : null } : null;
   let signature = '';
   function render() {
-    const robots = (host.apps?.() ?? []).map((app) => app.origin);
-    const next = new Map([['own', { kind: 'own', robots: [] }]]);
+    const robots = host.apps().map((app) => app.origin);
+    const next = new Map<string, Choice>([['own', { kind: 'own' }]]);
     // 같은 지도 (origin · id 같음) 끼리 묶는다
-    const groups = new Map();
+    const groups = new Map<string, { ids?: Ids; robots: { origin: string; name: string }[] }>();
     for (const origin of robots) {
       for (const name of lists.get(origin) ?? []) {
         const mapIds = ids.get(origin)?.[name];
         const key = mapIds?.id ? `${mapIds.origin}/${mapIds.id}` : `${origin}\t${name}`;
         if (!groups.has(key)) groups.set(key, { ids: mapIds, robots: [] });
-        groups.get(key).robots.push({ origin, name });
+        groups.get(key)!.robots.push({ origin, name });
       }
     }
     const common = [...groups.entries()].filter(([, group]) => group.ids?.id && new Set(group.robots.map((r) => r.origin)).size > 1);
@@ -199,100 +210,97 @@ function initMapPicker() {
     const sig = JSON.stringify([robots.map(label), [...groups.entries()].map(([k, g]) => [k, g.robots]), pick]);
     if (sig === signature) return apply();
     signature = sig;
-    select.replaceChildren(say(new Option('', 'own'), t('srf-map.map.each_robots_own_map_drawn')));
+    const shown: Parameters<FloorMap['show']>[1] = [];
     if (common.length) {
-      const group = document.createElement('optgroup');
-      say(group, t('srf-map.map.common_the_same_map_same'), 'label');
-      for (const [key, g] of common) {
-        const value = 'map:' + key;
-        next.set(value, { kind: 'map', ids: g.ids, robots: g.robots });
-        group.append(new Option(`${g.robots[0].name} · ${short(g.ids.origin)}/${short(g.ids.id)} — ${[...new Set(g.robots.map((r) => label(r.origin)))].join(', ')}`, value));
-      }
-      select.append(group);
+      shown.push({ label: t('srf-map.map.common_the_same_map_same'), options: common.map(([key, g]) => {
+        next.set('map:' + key, { kind: 'map', ids: g.ids, robots: g.robots });
+        return { value: 'map:' + key, text: `${g.robots[0].name} · ${short(g.ids!.origin)}/${short(g.ids!.id)} — ${[...new Set(g.robots.map((r) => label(r.origin)))].join(', ')}` };
+      }) });
     }
     for (const origin of robots) {
-      const group = document.createElement('optgroup');
-      group.label = label(origin);
       next.set('live:' + origin, { kind: 'live', origin, robots: [{ origin }] });
-      group.append(say(new Option('', 'live:' + origin), t('srf-map.map.current_map_live', label(origin))));
+      const options = [{ value: 'live:' + origin, text: t('srf-map.map.current_map_live', label(origin)) as SrfViz.Said }];
       for (const [key, g] of groups) {
         if (commonKeys.has(key)) continue;  // 공통으로 위에 묶였다
         const mine = g.robots.find((r) => r.origin === origin);
         if (!mine) continue;
-        const value = 'map:' + key;
-        next.set(value, { kind: 'map', ids: g.ids, robots: g.robots });
-        group.append(new Option(`${label(origin)}-${mine.name}${g.ids?.id ? ` · ${short(g.ids.origin)}/${short(g.ids.id)}` : ''}`, value));
+        next.set('map:' + key, { kind: 'map', ids: g.ids, robots: g.robots });
+        options.push({ value: 'map:' + key, text: `${label(origin)}-${mine.name}${g.ids?.id ? ` · ${short(g.ids.origin)}/${short(g.ids.id)}` : ''}` });
       }
-      select.append(group);
+      shown.push({ label: label(origin), options });
     }
     choices = next;
-    select.value = valueOfPick();
+    picked = valueOfPick();
+    panel.show({ value: 'own', text: t('srf-map.map.each_robots_own_map_drawn') }, shown, picked);
     apply();
   }
   // 저장한 고르기 → 지금 목록의 값 (같은 지도는 origin · id 로 찾는다 — 로봇이 바뀌거나 공통으로 묶여도 그대로)
   function valueOfPick() {
-    if (!pick || pick.kind === 'own') return 'own';
+    if (!pick) return 'own';
     for (const [value, choice] of choices) {
-      if (choice.kind !== pick.kind) continue;
-      if (pick.kind === 'live') { if (nameOf(choice.origin) === pick.robot) return value; continue; }
-      if (pick.ids?.id ? choice.ids?.id === pick.ids.id && choice.ids?.origin === pick.ids.origin : choice.robots.some((r) => nameOf(r.origin) === pick.robot && r.name === pick.name)) return value;
+      if (choice.kind === 'own' || choice.kind !== pick.kind) continue;
+      if (choice.kind === 'live') { if (nameOf(choice.origin) === pick.robot) return value; continue; }
+      const { robot, name } = pick;
+      if (pick.ids?.id ? choice.ids?.id === pick.ids.id && choice.ids?.origin === pick.ids.origin : choice.robots.some((r) => nameOf(r.origin) === robot && r.name === name)) return value;
     }
     return 'own';
   }
-  select.addEventListener('change', () => {
-    const choice = choices.get(select.value) || { kind: 'own' };
-    pick = choice.kind === 'own' ? null : { kind: choice.kind, robot: nameOf(choice.robots[0].origin), name: choice.robots[0].name, ids: choice.ids };
-    host.router.replaceUpsertSearchParam({ floor: pick ? [pick.kind, pick.robot, ...(pick.kind === 'map' ? [pick.name, ...(pick.ids?.id ? [pick.ids.origin, pick.ids.id] : [])] : [])] : [] });
+  const chosen = (): Choice => choices.get(picked) || { kind: 'own' };
+  panel.choose = (value) => {
+    picked = value;
+    const choice = chosen();
+    pick = choice.kind === 'own' ? null : { kind: choice.kind, robot: nameOf(choice.robots[0].origin), name: choice.robots[0].name, ids: choice.kind === 'map' ? choice.ids : undefined };
+    host.router.replaceUpsertSearchParam({ floor: pick ? [pick.kind, pick.robot, ...(pick.kind === 'map' ? [pick.name!, ...(pick.ids?.id ? [pick.ids.origin!, pick.ids.id] : [])] : [])] : [] });
     apply();
-  });
+  };
+  host.addSceneControl(panel);
 
   // 고른 것을 그리기에 반영: 그 지도를 불러와 쓰는 로봇 → 그 로봇의 지도 (live). 아무도 → 저장 지도를 받아 와서
-  let fetched = null, fetching = '';  // { key, grid }
+  let fetched: { key: string; grid: Grid } | null = null, fetching = '';
   function apply() {
-    const choice = choices.get(select.value) || { kind: 'own' };
-    if (choice.kind === 'own') { host.setMapSource(undefined); note.className = 'view-map-note'; say(note, t('srf-map.map.draws_each_robots_own_map')); return; }
-    if (choice.kind === 'live') { host.setMapSource(choice.origin); note.className = 'view-map-note'; say(note, t('srf-map.map.the_map_uses_now', label(choice.origin), loaded.get(choice.origin) || t('srf-map.map.slam_running'))); return; }
+    const choice = chosen();
+    if (choice.kind === 'own') { host.setMapSource(undefined); panel.showNote(t('srf-map.map.draws_each_robots_own_map')); return; }
+    if (choice.kind === 'live') { host.setMapSource(choice.origin); panel.showNote(t('srf-map.map.the_map_uses_now', label(choice.origin), loaded.get(choice.origin) || t('srf-map.map.slam_running'))); return; }
     const using = choice.robots.filter((r) => loaded.get(r.origin) === r.name);
     const common = new Set(choice.robots.map((r) => r.origin)).size > 1;
-    note.className = common ? 'view-map-note common' : 'view-map-note';
     if (using.length) {
       host.setMapSource(using[0].origin);
-      say(note, t((tr) => (common ? `${tr('srf-map.map.common_map')} · ` : '') + tr('srf-map.map.robots_using_this_map_drawn', using.map((r) => label(r.origin)).join(', '))));
+      panel.showNote(t((tr) => (common ? `${tr('srf-map.map.common_map')} · ` : '') + tr('srf-map.map.robots_using_this_map_drawn', using.map((r) => label(r.origin)).join(', '))), common);
       return;
     }
     const key = choice.ids?.id || `${choice.robots[0].origin}\t${choice.robots[0].name}`;
     host.setMapSource('static');
-    if (fetched?.key === key) { say(note, t((tr) => (common ? `${tr('srf-map.map.common_map')} · ` : '') + tr('srf-map.map.no_robot_uses_this_map'))); return; }
+    if (fetched?.key === key) { panel.showNote(t((tr) => (common ? `${tr('srf-map.map.common_map')} · ` : '') + tr('srf-map.map.no_robot_uses_this_map')), common); return; }
     if (fetching === key) return;
     fetching = key;
-    say(note, t('srf-map.map.getting_the_saved_map'));
+    panel.showNote(t('srf-map.map.getting_the_saved_map'), common);
     fetchMap(choice.robots[0]).then((grid) => { fetched = { key, grid }; fetching = ''; apply(); })
-      .catch((error) => { fetching = ''; say(note, t('srf-map.map.cannot_get_the_map', error.message)); });
+      .catch((error) => { fetching = ''; panel.showNote(t('srf-map.map.cannot_get_the_map', error.message), common); });
   }
   setInterval(render, 1500);
 
   // 왼쪽 아래 로봇 줄: 그 로봇이 지금 보는 지도 (바닥 지도와 같은가). 기준 ★ 은 헤더가 고른다
-  const robotMapValue = (origin) => {
+  const robotMapValue = (origin: string) => {
     const name = loaded.get(origin);
     const mapIds = name ? ids.get(origin)?.[name] : null;
     if (mapIds?.id) for (const [value, choice] of choices) if (choice.kind === 'map' && choice.ids?.id === mapIds.id && choice.ids?.origin === mapIds.origin) return value;
     if (name) for (const [value, choice] of choices) if (choice.kind === 'map' && choice.robots.some((r) => r.origin === origin && r.name === name)) return value;
     return 'live:' + origin;
   };
-  host.setViewAppExtra?.((origin) => {
+  host.setViewAppExtra((origin) => {
     const name = loaded.get(origin);
     const mapIds = name ? ids.get(origin)?.[name] : null;
     const value = robotMapValue(origin);
-    const choice = choices.get(select.value) || { kind: 'own' };
+    const choice = chosen();
     // 바닥 지도와 같은가: base = 바닥이 이 로봇의 지도, same = 같은 지도 (origin · id), other = 다른 지도 (좌표가 어긋날 수 있다)
-    const tone = choice.kind === 'own' ? '' : select.value === value ? (choice.kind === 'live' ? 'base' : 'same') : 'other';
+    const tone = choice.kind === 'own' ? '' : picked === value ? (choice.kind === 'live' ? 'base' : 'same') : 'other';
     const note = t((tr) => (name ? `${name}${mapIds?.id ? ` · ${short(mapIds.origin)}/${short(mapIds.id)}` : ''}` : `${tr('srf-map.map.slam_running')} (live)`) + (tone === 'other' ? ` · ${tr('srf-map.map.another_map')}` : ''));
     return { note, tone };
   });
 
   // 저장된 지도 (map.pgm + map.yaml) 를 그 로봇에서 조각으로 받아 OccupancyGrid 모양으로 (map_catalog/get_map_image 를 map/image 로)
-  async function fetchMap({ origin, name }) {
-    let bytes = null, yaml = '', offset = 0;
+  async function fetchMap({ origin, name }: { origin: string; name: string }) {
+    let bytes: Uint8Array | null = null, yaml = '', offset = 0;
     for (;;) {
       const part = await host.rpc('map/image', { name, offset }, 15000, origin);
       if (!part.ok) throw new Error(part.message || tr('srf-map.map.not_there'));
@@ -305,7 +313,7 @@ function initMapPicker() {
     }
     return pgmGrid(bytes, yaml);
   }
-  function pgmGrid(bytes, yaml) {
+  function pgmGrid(bytes: Uint8Array, yaml: string): Grid {
     let at = 0;
     const token = () => {  // PGM 머리: P5 너비 높이 최댓값 (# 주석 건너뛰기)
       for (;;) {
@@ -321,7 +329,7 @@ function initMapPicker() {
     const width = Number(token()), height = Number(token());
     token();
     at += 1;
-    const number = (key, fallback) => Number((new RegExp(`^${key}:\\s*([-0-9.eE]+)`, 'm').exec(yaml) || [])[1] ?? fallback);
+    const number = (key: string, fallback: number) => Number((new RegExp(`^${key}:\\s*([-0-9.eE]+)`, 'm').exec(yaml) || [])[1] ?? fallback);
     const origin = (/^origin:\s*\[([^\]]*)\]/m.exec(yaml) || [])[1]?.split(',').map(Number) ?? [0, 0, 0];
     const negate = number('negate', 0), free = number('free_thresh', 0.196), occupied = number('occupied_thresh', 0.65);
     const data = new Int8Array(width * height);
@@ -341,8 +349,8 @@ function initMapPicker() {
   host.addOverlay({
     order: 10,
     once: true,
-    draw2d() { if (host.mapSource?.() === 'static' && fetched) host.draw.grid2d(fetched.grid, mapCanvas, 1.0); },
-    draw3d: in3d(() => { if (host.mapSource?.() === 'static' && fetched) draw3dMapPoints(fetched.grid); }),
+    draw2d() { if (host.mapSource() === 'static' && fetched) host.draw.grid2d(fetched.grid, mapCanvas, 1.0); },
+    draw3d: in3d(() => { if (host.mapSource() === 'static' && fetched) draw3dMapPoints(fetched.grid); }),
   });
   // 구독은 맨 끝에서: 지난 값을 바로 주므로 위의 함수 · 변수가 다 준비된 뒤여야 한다
   host.onTopic('map_list', (m, origin) => {

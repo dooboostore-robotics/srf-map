@@ -22,7 +22,7 @@ class QTimer;
 
 namespace srf_map::viz {
 
-// 지도 마커 · 구역 패널 (web markers.js): map_markers 목록 · 선택 · 만들기/고치기 (map_marker/upsert) · 삭제 · 지도에 저장,
+// 지도 마커 · 구역 패널 (web markers.ts): map_markers 목록 · 선택 · 만들기/고치기 (map_marker/upsert) · 삭제 · 지도에 저장,
 // 지도 · 3D 클릭으로 찍기, 2D 지도 · 3D 장면에 그리기, 줄마다 보이기 체크 (QSettings "srf"/"viz" markers/hidden, web localStorage 'srf.markers.hidden').
 class MarkersPlugin final : public QObject, public srf_viz::qt::VizPlugin {
   Q_OBJECT

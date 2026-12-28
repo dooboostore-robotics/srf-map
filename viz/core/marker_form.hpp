@@ -1,6 +1,6 @@
 #pragma once
 
-// 마커 · 구역 입력 문자열 → map_marker/upsert 요청 (GUI 없는 순수 로직, web markers.js 의 options · onClick 과 같은 규칙).
+// 마커 · 구역 입력 문자열 → map_marker/upsert 요청 (GUI 없는 순수 로직, web markers.ts 의 options · onClick 과 같은 규칙).
 #include <cmath>
 #include <optional>
 #include <set>

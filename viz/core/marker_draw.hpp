@@ -1,6 +1,6 @@
 #pragma once
 
-// 마커 · 구역을 지도 · 3D 에 그릴 때 쓰는 GUI 없는 규칙 (web markers.js 의 colorOf · footprint · 라벨과 같다).
+// 마커 · 구역을 지도 · 3D 에 그릴 때 쓰는 GUI 없는 규칙 (web markers.ts 의 colorOf · footprint · 라벨과 같다).
 #include <array>
 #include <cmath>
 #include <cstdio>

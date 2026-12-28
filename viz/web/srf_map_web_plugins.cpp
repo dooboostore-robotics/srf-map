@@ -32,12 +32,12 @@ namespace srf_map::viz {
 using srf_viz::web::WebRpc;
 
 MapWebPlugin::MapWebPlugin(Map3dTopics topics)
-    : VizWebPlugin({"map", "Map", "/plugins/map.js", {{"points", topics.points}, {"mesh", topics.mesh}, {"splats", topics.splats_node}}}), topics_(std::move(topics)) {}
+    : VizWebPlugin({"map", "Map", "/srf_map.js", {{"points", topics.points}, {"mesh", topics.mesh}, {"splats", topics.splats_node}}}), topics_(std::move(topics)) {}
 
 void MapWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_www(SRF_MAP_VIZ_WEB_WWW);
   host.add_topic({"map", srf_engine::net::Kind::Grid, srf_engine::QOS_LATCHED});
-  host.add_topic({topics_.points, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // latch: 새로고침한 브라우저도 마지막 것을 받는다 (로봇이 서 있으면 다시 안 온다)  // 3D 지도 (3D 탭의 Live 3D · Loaded 3D — map_surface.js)
+  host.add_topic({topics_.points, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // latch: 새로고침한 브라우저도 마지막 것을 받는다 (로봇이 서 있으면 다시 안 온다)  // 3D 지도 (3D 탭의 Live 3D · Loaded 3D — map_surface.ts)
   host.add_topic({srf_engine::MAP_SURFACE_LOADED_TOPIC_NAME, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // 재구성 노드가 없으면 불러온 3D 지도는 여기로만 온다
   host.add_topic({"map_list", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED});  // 불러온 지도에 면 · 스플랫이 있는지
   host.add_topic({"map_name", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED});
@@ -50,7 +50,7 @@ void MapWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   });
 }
 
-MarkersWebPlugin::MarkersWebPlugin() : VizWebPlugin({"markers", srf_viz::i18n::english("srf-map.common.map_markers_zones"), "/plugins/markers.js"}) {}
+MarkersWebPlugin::MarkersWebPlugin() : VizWebPlugin({"markers", srf_viz::i18n::english("srf-map.common.map_markers_zones"), "/srf_map.js"}) {}
 
 void MarkersWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_www(SRF_MAP_VIZ_WEB_WWW);
@@ -312,12 +312,12 @@ void add_slam_config(srf_viz::web::VizWebHost& host) {
   });
 }
 
-MapsWebPlugin::MapsWebPlugin() : VizWebPlugin({"maps", srf_viz::i18n::english("srf-map.common.map"), "/plugins/maps.js"}) {}
+MapsWebPlugin::MapsWebPlugin() : VizWebPlugin({"maps", srf_viz::i18n::english("srf-map.common.map"), "/srf_map.js"}) {}
 
 void MapsWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   add_map_catalog(host);
   add_slam_config(host);
-  host.add_topic({"slam_status", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED});  // initial_pose.js
+  host.add_topic({"slam_status", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED});  // initial_pose.ts
 }
 
 void register_web_plugins(srf_viz::web::VizWebPluginRegistry& registry, const std::vector<std::string>& ids, const Map3dTopics& topics) {

@@ -1,16 +1,20 @@
 // 지도에서 로봇의 지금 자리 찍기 (initialpose): 누른 곳 = 자리, 끌면 방향. 한 번 보내면 꺼진다. 2D · 3D 탭에서 같다.
-//   Map 패널 (maps.js) 과 Navigation 패널 (srf-nav 의 navigation.js) 이 이것 하나를 같이 쓴다: 어느 단추로 켜도 둘 다 켜져 보인다
-import { t } from '../i18n.js';
-import { button } from './util.js';
+//   Map 패널 (maps.ts) 과 Navigation 패널 (srf-nav 의 navigation.ts) 이 이것 하나를 같이 쓴다: 어느 단추로 켜도 둘 다 켜져 보인다
+import { t } from 'srf-viz/i18n';
+import { button } from 'srf-viz/util';
+
+type Point = { x: number; y: number };
+type InitialPoseHost = { onTopic(name: 'slam_status', callback: (message: SrfViz.Messages[2]) => void): () => void } & SrfViz.Host;
 
 const COLOR = '#ff5fa2';
-let host = null, armed = false, draft = null, slamMode = 'idle';  // draft = 누른 곳 + 끌고 있는 곳 {x, y, cx, cy}
-const watchers = new Set();
+let host: InitialPoseHost, armed = false, slamMode = 'idle';
+let draft: Point & { cx: number; cy: number } | null = null;  // 누른 곳 + 끌고 있는 곳
+const watchers = new Set<(on: boolean) => void>();
 
 export const initialPoseArmed = () => armed;
 export function disarmInitialPose() { arm(false); }
 
-function arm(next) {
+function arm(next: boolean) {
   armed = next;
   draft = null;
   for (const watcher of watchers) watcher(armed);
@@ -24,7 +28,7 @@ function toggle() {
 }
 
 // geometry_msgs/PoseWithCovarianceStamped (kind 13) → initialpose. 기준 ★ 에게만
-function send(x, y, yaw) {
+function send(x: number, y: number, yaw: number) {
   const writer = new host.Writer();
   writer.f64(Date.now() / 1000);
   writer.str('map');
@@ -32,10 +36,10 @@ function send(x, y, yaw) {
   writer.f64(0); writer.f64(0); writer.f64(Math.sin(yaw / 2)); writer.f64(Math.cos(yaw / 2));
   for (let index = 0; index < 36; ++index) writer.f64(index === 0 || index === 7 ? 0.25 : index === 35 ? 0.0685 : 0.0);
   host.noteReferenceOnly('initialpose');
-  return host.sendBinary('initialpose', 13, writer.data);
+  return host.sendBinary('initialpose', 13, writer.result());
 }
 
-function drawArrow(ctx, from, to) {
+function drawArrow(ctx: CanvasRenderingContext2D, from: Point, to: Point) {
   const angle = Math.atan2(to.y - from.y, to.x - from.x);
   ctx.strokeStyle = ctx.fillStyle = COLOR;
   ctx.lineWidth = 2;
@@ -56,12 +60,12 @@ function drawArrow(ctx, from, to) {
   ctx.fill();
 }
 
-function install(viewerHost) {
+function install(viewerHost: InitialPoseHost) {
   host = viewerHost;
   const tool = {
     active: () => armed,
-    down(world) { draft = { x: world.x, y: world.y, cx: world.x, cy: world.y }; },
-    move(world) { if (draft) { draft.cx = world.x; draft.cy = world.y; } },
+    down(world: Point) { draft = { x: world.x, y: world.y, cx: world.x, cy: world.y }; },
+    move(world: Point) { if (draft) { draft.cx = world.x; draft.cy = world.y; } },
     cancel() { draft = null; },
     up() {
       if (!draft) return;
@@ -71,7 +75,7 @@ function install(viewerHost) {
     },
   };
   host.addMapTool(tool);
-  host.add3dTool?.({  // 바닥에 깔린 2D 지도를 보고 찍는다
+  host.add3dTool({  // 바닥에 깔린 2D 지도를 보고 찍는다
     active: tool.active,
     down(pointer) { const at = pointer.onPlane(0); if (at) tool.down(at); return Boolean(at); },
     move(pointer) { const at = pointer.onPlane(0); if (at) tool.move(at); },
@@ -91,7 +95,7 @@ function install(viewerHost) {
 }
 
 // row 에 단추를 단다. changed(켜졌나): 다른 지도 도구를 가진 패널이 제 것을 끄게
-export function initialPoseButton(viewerHost, row, changed = () => {}) {
+export function initialPoseButton(viewerHost: InitialPoseHost, row: ParentNode, changed: (on: boolean) => void = () => {}) {
   if (!host) install(viewerHost);
   const made = button(row, t('srf-map.initial_pose.estimate'), toggle);
   watchers.add((on) => { made.className = on ? 'primary' : ''; changed(on); });

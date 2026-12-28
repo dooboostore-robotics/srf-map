@@ -49,7 +49,7 @@ struct SlamConfig {
   std::vector<Node> nodes;  // 비면 이 앱에는 SLAM 이 없다
   std::optional<SaveFill> save;
   [[nodiscard]] srf_engine::Json json() const;
-  // Qt · 터미널이 그릴 줄들 (웹은 slam_config.js)
+  // Qt · 터미널이 그릴 줄들 (웹은 slam_config.ts)
   struct Row {
     enum class Kind { Title, Node, Item, Note } kind = Kind::Item;
     std::string left, right;

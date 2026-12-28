@@ -26,7 +26,7 @@ class FillBox;
 
 namespace srf_map::viz {
 
-// Map 플러그인 (web maps.js 와 같다): 지도 고르기 · 불러오기 · 내려놓기 · 저장 · 삭제 · 다른 로봇에서 복사 · 저장할 때 채우기.
+// Map 플러그인 (web maps.ts 와 같다): 지도 고르기 · 불러오기 · 내려놓기 · 저장 · 삭제 · 다른 로봇에서 복사 · 저장할 때 채우기.
 // SLAM 을 켜고 끄는 것은 srf-nav 의 "slam" 패널
 class MapsPlugin final : public QObject, public srf_viz::qt::VizPlugin {
   Q_OBJECT

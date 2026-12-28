@@ -40,17 +40,17 @@ inline std::optional<bool> saved_mesh(const std::string& map_list, const std::st
   return std::nullopt;
 }
 
-// 구멍 채우기 칸 (규칙: srf_viz core/fill_choice.hpp) = 메시를 내는 노드 (토픽 이름의 '/' 앞) 의 fill_holes — 웹 map_surface.js 와 같다
+// 구멍 채우기 칸 (규칙: srf_viz core/fill_choice.hpp) = 메시를 내는 노드 (토픽 이름의 '/' 앞) 의 fill_holes — 웹 map_surface.ts 와 같다
 inline constexpr const char* kFillParameter = "fill_holes";
 inline constexpr const char* kFillInitial = "fill_holes_initial";  // 그 노드가 켜질 때의 값 (설정 파일)
 inline constexpr const char* kFillHelp = srf_engine::i18n::tr_later("srf-map.common.changes_fill_holes_of_the");
 inline constexpr const char* kLoadedFillHelp = srf_engine::i18n::tr_later("srf-map.common.closes_the_holes_left_in");
 inline constexpr const char* kSplatsFillHelp = srf_engine::i18n::tr_later("srf-map.common.changes_fill_holes_of_the_2");
-// 스플랫을 얼마나 만들었나 = 그 노드의 진단 (diagnostics) 의 글 ("building: 35 % · ~4 min"). 1 초마다 온다 — 웹 map_surface.js 와 같다
+// 스플랫을 얼마나 만들었나 = 그 노드의 진단 (diagnostics) 의 글 ("building: 35 % · ~4 min"). 1 초마다 온다 — 웹 map_surface.ts 와 같다
 inline std::string splats_status(const std::string& splats_node) { return splats_node + ": splats"; }
 //   만드는 중이거나 탈이 났을 때 (level > 0: 멈췄다 · 맞는 사진이 없다 …) 만 보인다: 불러온 스플랫이 떠 있는데 "사진을 기다린다" 가 나오면 안 온 것처럼 읽힌다
 inline bool shows_splats(int level, const std::string& message) { return level > 0 || message.starts_with("building: "); }
-// 그 글 "무엇: 자세한 것" 의 앞부분을 화면의 언어로 — 웹 map_surface.js 와 같다
+// 그 글 "무엇: 자세한 것" 의 앞부분을 화면의 언어로 — 웹 map_surface.ts 와 같다
 inline std::string status_text(const std::string& message) {
   using srf_engine::i18n::tr_later;
   static constexpr const char* kHeads[] = {tr_later("srf-map.map3d_topics.building"), tr_later("srf-map.map3d_topics.stopped"), tr_later("srf-map.map3d_topics.no_photo_fits"), tr_later("srf-map.map3d_topics.now_on_the_cpu"), tr_later("srf-map.map3d_topics.the_gpu_failed_the_map"), tr_later("srf-map.map3d_topics.the_gpu_failed_building_the")};
@@ -68,7 +68,7 @@ inline std::string mesh_node(const std::string& mesh_topic) {
 inline constexpr const char* kLiveStatus = ": 3D map";
 inline constexpr const char* kLiveStatusHelp = srf_engine::i18n::tr_later("srf-map.common.diagnostics_of_the_node_that");
 
-// 면이 없을 때 화면에 적는 까닭 — 웹 map_surface.js 와 같다
+// 면이 없을 때 화면에 적는 까닭 — 웹 map_surface.ts 와 같다
 inline constexpr const char* kNoMesh = srf_engine::i18n::tr_later("srf-map.common.this_map_has_no_faces");
 
 inline constexpr const char* kNoSplats = srf_engine::i18n::tr_later("srf-map.common.this_map_has_no_splats");

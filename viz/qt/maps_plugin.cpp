@@ -237,7 +237,7 @@ void MapsPlugin::initialize(VizHost& host) {
         lists_by_robot_[srf_engine::net::message_origin().name] = message.data;
       }, srf_engine::QOS_LATCHED);
 
-  // 저장할 때 채우기 (web 의 slam_config.js saveFill 과 같다): 값의 주인은 노드, 시작 전이면 앱
+  // 저장할 때 채우기 (web 의 slam_config.ts saveFill 과 같다): 값의 주인은 노드, 시작 전이면 앱
   fill_ = new QWidget(panel);
   auto* fills = new QVBoxLayout(fill_);
   fills->setContentsMargins(0, 6, 0, 0);

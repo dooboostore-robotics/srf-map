@@ -8,8 +8,9 @@
 
 namespace srf_map::viz {
 
-// Map display "map": /plugins/map.js draws the map topic (nav_msgs/OccupancyGrid) on the 2D and 3D views — the walls,
-// free space and unknown cells — and gives Fit its bounds. No panel. configure() adds viz/web/www and relays "map".
+// All three are in one browser module, /srf_map.js (web/index.ts → artifacts/viz/web), which srf-nav's module imports from too.
+// Map display "map": web/map.ts draws the map topic (nav_msgs/OccupancyGrid) on the 2D and 3D views — the walls,
+// free space and unknown cells — and gives Fit its bounds. No panel. configure() adds artifacts/viz/web and relays "map".
 class MapWebPlugin final : public srf_viz::web::VizWebPlugin {
  public:
   explicit MapWebPlugin(Map3dTopics topics = {});
@@ -19,7 +20,7 @@ class MapWebPlugin final : public srf_viz::web::VizWebPlugin {
   Map3dTopics topics_;
 };
 
-// Web viewer panel "markers" (지도 마커 · 구역): /plugins/markers.js. configure() adds this repo's viz/web/www and the
+// Web viewer panel "markers" (지도 마커 · 구역): web/markers.ts. configure() adds this repo's artifacts/viz/web and the
 // gateway RPCs markers/upsert, markers/remove, markers/save (the map_marker node's services), and relays the
 // map_markers topic it draws.
 class MarkersWebPlugin final : public srf_viz::web::VizWebPlugin {
@@ -28,7 +29,7 @@ class MarkersWebPlugin final : public srf_viz::web::VizWebPlugin {
   void configure(srf_viz::web::VizWebHost& host) override;
 };
 
-// Web viewer panel "maps" (Map): /plugins/maps.js — choose, load, unload, save, delete, copy from another robot, filling when saving.
+// Web viewer panel "maps" (Map): web/maps.ts — choose, load, unload, save, delete, copy from another robot, filling when saving.
 class MapsWebPlugin final : public srf_viz::web::VizWebPlugin {
  public:
   MapsWebPlugin();
@@ -38,7 +39,7 @@ class MapsWebPlugin final : public srf_viz::web::VizWebPlugin {
 // What the panels that work with saved maps share ("maps" here, "mapeditor" of srf-nav): relays map, map_list, map_name, map_status and adds
 // map/load, map/save, map/delete, map/unload, map/copy, map/image, map/image_put (the map_catalog services). Adding twice just replaces them.
 void add_map_catalog(srf_viz::web::VizWebHost& host);
-// slam/config and /plugins/slam_config.js: the SLAM setup running in the app (core/slam_config.hpp). "maps" and srf-nav's "slam" use it.
+// slam/config and web/slam_config.ts: the SLAM setup running in the app (core/slam_config.hpp). "maps" and srf-nav's "slam" use it.
 void add_slam_config(srf_viz::web::VizWebHost& host);
 
 // Adds the plugins named in ids ("map", "maps", "markers") — like srf_viz::web::register_web_plugins. topics: default 3D map topics of the app.

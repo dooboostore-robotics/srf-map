@@ -22,7 +22,7 @@ sequenceDiagram
         S-->>U: result=false
     end
     S->>T: latched 구독 (잠깐)
-    T-->>S: 마지막 지도
+    T-->>S: 마지막에 나온 지도
     alt save_map_timeout 안에 안 옴
         S-->>U: result=false
     else 받음
@@ -35,7 +35,8 @@ sequenceDiagram
 ## 동작 원리
 
 1. **형식 확인**: `image_format` 은 `pgm`, `map_mode` 는 `trinary` 여야 한다. 하나라도 다르면 바로 실패한다.
-2. **지도 받기**: `map_topic` (비우면 `map`) 을 **latched QoS 로 잠깐 구독한다**. latched 토픽이라 마지막으로 나온 지도가 바로 온다. `save_map_timeout` 초 안에 안 오면 실패한다.
+2. **지도 받기**: `map_topic` (비우면 `map`) 을 **latched QoS 로 잠깐 구독한다**. latched 토픽이라 이미 나온 지도가 바로 있다. 이 토픽은 여러 노드가 낼 수 있다 (map_server 는 불러온 지도, cartographer 는 만드는 지도): **마지막에 나온 것을 저장한다**. 아직 하나도 없으면 `save_map_timeout` 초 안에 처음 온 것을 저장하고, 안 오면 실패한다.
+   - `map` 은 늘 구독하기도 한다. 그래서 다른 App 의 지도도 저장하기 전에 와 있다. 다른 `map_topic` 은 그렇지 않다: 여러 노드가 내는 다른 App 의 것이면 처음 온 것을 저장한다.
 3. **경로**: `map_url` (비우면 `map`) 에서 `.yaml` 확장자를 뗀다. 절대 경로는 그대로 쓰고, 상대 경로는 `maps_directory / url` 이 된다.
 4. **문턱값**: 요청의 `free_thresh`/`occupied_thresh` 가 0 보다 크면 그것을, 아니면 파라미터 기본값을 쓴다.
 5. **쓰기**: [map_io](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_io_KO.md) 의 `save_map` 으로 `<path>.pgm` 과 `<path>.yaml` 을 쓴다 (필요하면 폴더를 만든다).
@@ -48,7 +49,7 @@ sequenceDiagram
 
 | 방향 | 이름 | 타입 | QoS | 설명 |
 |---|---|---|---|---|
-| 입력 (요청하는 동안만) | 요청의 `map_topic` (기본 `map`) | `nav_msgs/OccupancyGrid` | `QOS_LATCHED` | 저장할 지도 |
+| 입력 (`map` 은 늘, 다른 것은 요청하는 동안만) | 요청의 `map_topic` (기본 `map`) | `nav_msgs/OccupancyGrid` | `QOS_LATCHED` | 저장할 지도 |
 | 입력 | `map_surface_topic` 의 값 (기본 `map_surface`) | `sensor_msgs/PointCloud2` | `QOS_SENSOR_DATA` | 저장할 3D 지도 |
 | 출력 (`splats_save_service` 를 줄 때만) | `diagnostics` | `diagnostic_msgs/DiagnosticArray` | `QOS_DEFAULT` | 1 초마다 `NODE: save splats`: level 0 = 저장했거나 아직 저장한 것이 없음, 1 = 쓰는 중, 또는 없는 까닭 |
 
@@ -97,7 +98,6 @@ const auto response = call_service<srf_map::SaveMapRequest, srf_map::SaveMapResp
 ## 주의와 한계
 
 - 서비스 핸들러는 부른 쪽 스레드에서 돌고, 지도가 올 때까지 최대 `save_map_timeout` 초 **그 스레드를 막는다**.
-- 이 노드 자신의 콜백 (같은 strand) 안에서 `save()` 를 부르면 지도 콜백이 같은 strand 의 뒤에서 기다리다 제한 시간이 지난다. 다른 노드에서, 또는 서비스로 부른다.
 - 저장할 때마다 임시 구독을 만들고 취소한다. 취소한 구독의 핸들은 노드 안에 남아, 저장을 아주 많이 하면 조금씩 쌓인다.
 
 ## 관련 문서

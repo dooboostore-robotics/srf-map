@@ -559,6 +559,66 @@ SRF_TEST(map_server_first_two_viewers_at_once_get_the_splats_once_each) {
   fs::remove_all(directory);
 }
 
+// 두 노드가 map 을 낸다 (map_server 와 cartographer): 마지막에 낸 것을 적는다. 다른 노드들의 콜백이 실행기를 채우고 있어도
+SRF_TEST(map_saver_saves_the_newest_map_of_two_nodes) {
+  const fs::path directory = temp_dir("saver_newest");
+  srf_map::save_map(make_grid(30, 20), (directory / "stored").string());
+  srf_engine::Context::Options options;
+  options.executor_threads = 2;
+  srf_engine::Context context(options);
+  std::vector<std::unique_ptr<srf_engine::Node>> busy;
+  for (int i = 0; i < 6; ++i) {
+    busy.push_back(std::make_unique<srf_engine::Node>(context, "busy" + std::to_string(i)));
+    busy.back()->subscribe<srf_engine::msgs::String>("work", [](const srf_engine::msgs::String&) { std::this_thread::sleep_for(std::chrono::milliseconds(2)); });
+  }
+  srf_map::MapServerNode server(context, "map_server", {{"maps_directory", directory.string()}});
+  srf_map::MapSaverNode saver(context, "map_saver", {{"maps_directory", directory.string()}});
+  srf_engine::Node slam(context, "cartographer_node");
+  const auto saved = [&] {
+    for (int i = 0; i < 20; ++i) slam.publish("work", srf_engine::msgs::String{"x"});
+    srf_map::SaveMapRequest request;
+    request.map_url = "saved";
+    if (!saver.save(request).result) return 0U;
+    return srf_map::load_map((directory / "saved.yaml").string()).info.width;
+  };
+  for (int i = 0; i < 10; ++i) {
+    (void)slam.call_service<srf_engine::msgs::Empty, srf_engine::msgs::Empty>("map_server/unload_map", srf_engine::msgs::Empty{});  // 빈 지도, 그 뒤 새로 만든 지도
+    slam.publish("map", make_grid(16, 12), srf_engine::QOS_LATCHED);
+    CHECK_EQ(16u, saved());
+    CHECK_EQ(srf_map::LoadMapResponse::RESULT_SUCCESS, server.load("stored.yaml").result);  // 만들던 지도 뒤에 저장된 지도를 불러왔다
+    CHECK_EQ(30u, saved());
+  }
+  fs::remove_all(directory);
+}
+
+// 지도를 내는 App 이 따로 있어도 같다: 두 노드의 지도가 차례로 오니, 늘 구독해 저장할 때는 둘 다 와 있다
+SRF_TEST(map_saver_saves_the_newest_map_of_another_app) {
+  const fs::path directory = temp_dir("saver_remote");
+  srf_engine::Context::Options options;
+  options.network.name = "robot", options.network.host = "127.0.0.1", options.network.port = 0, options.network.announce = false, options.network.security = false;
+  srf_engine::Context robot(options);
+  srf_engine::Node server(robot, "map_server"), slam(robot, "cartographer_node");
+  server.publish("map", make_grid(30, 20), srf_engine::QOS_LATCHED);
+  slam.publish("map", make_grid(16, 12), srf_engine::QOS_LATCHED);
+  srf_engine::Context::Options client;
+  client.network.name = "pc", client.network.security = false;
+  client.network.add_server("127.0.0.1", robot.peer_network()->port());
+  srf_engine::Context pc(client);
+  srf_map::MapSaverNode saver(pc, "map_saver", {{"maps_directory", directory.string()}});
+  std::atomic<std::uint32_t> width{0};
+  pc.topics().subscribe<srf_engine::msgs::OccupancyGrid>("map", [&](const srf_engine::msgs::OccupancyGrid& m) { width = m.info.width; }, srf_engine::QOS_LATCHED);
+  const auto save_when = [&](std::uint32_t arrived) {
+    for (int i = 0; i < 1000 && width != arrived; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    srf_map::SaveMapRequest request;
+    request.map_url = "saved";
+    return saver.save(request).result ? srf_map::load_map((directory / "saved.yaml").string()).info.width : 0U;
+  };
+  CHECK_EQ(16u, save_when(16));
+  server.publish("map", make_grid(40, 20), srf_engine::QOS_LATCHED);
+  CHECK_EQ(40u, save_when(40));
+  fs::remove_all(directory);
+}
+
 // 스플랫 저장: 이 저장의 면이 들어온 뒤에 부르고, 답은 기다리지 않는다. 안 되면 까닭이 진단에. 앞 지도의 스플랫은 옆에 남지 않는다
 SRF_TEST(map_saver_asks_for_the_splats) {
   const fs::path directory = temp_dir("save_splats"), room = directory / "room", splats = room / "splats.ply";

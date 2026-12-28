@@ -22,7 +22,7 @@ sequenceDiagram
         S-->>U: result=false
     end
     S->>T: latched subscription (temporary)
-    T-->>S: last map
+    T-->>S: the map published last
     alt not received within save_map_timeout
         S-->>U: result=false
     else received
@@ -35,7 +35,8 @@ sequenceDiagram
 ## How it works
 
 1. **Format check**: fails immediately unless `image_format` is `pgm` and `map_mode` is `trinary`.
-2. **Get the map**: **briefly subscribes with latched QoS** to `map_topic` (`map` if empty). Because the topic is latched, the last published map arrives right away. Fails if nothing arrives within `save_map_timeout` seconds.
+2. **Get the map**: **briefly subscribes with latched QoS** to `map_topic` (`map` if empty). Because the topic is latched, the maps already published are there right away. Several nodes may publish the topic (map_server the loaded map, cartographer the one being built): **the one published last is saved**. When there is none yet, the first to arrive within `save_map_timeout` seconds is saved, or the save fails.
+   - `map` is also subscribed all the time, so the maps of another App are here before a save. Another `map_topic` is not: from another App with several publishing nodes, the first to arrive is saved.
 3. **Path**: strips a `.yaml` extension from `map_url` (`map` if empty). Absolute paths are used as is; relative paths become `maps_directory / url`.
 4. **Thresholds**: uses the request's `free_thresh`/`occupied_thresh` if greater than 0, otherwise the parameter defaults.
 5. **Write**: writes `<path>.pgm` and `<path>.yaml` with [map_io](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_io.md)'s `save_map` (creating the folder if needed).
@@ -48,7 +49,7 @@ sequenceDiagram
 
 | Direction | Name | Type | QoS | Description |
 |---|---|---|---|---|
-| In (only during a request) | request's `map_topic` (default `map`) | `nav_msgs/OccupancyGrid` | `QOS_LATCHED` | Map to save |
+| In (`map` all the time, another only during a request) | request's `map_topic` (default `map`) | `nav_msgs/OccupancyGrid` | `QOS_LATCHED` | Map to save |
 | In | value of `map_surface_topic` (default `map_surface`) | `sensor_msgs/PointCloud2` | `QOS_SENSOR_DATA` | 3D map to save |
 | Out (only with `splats_save_service`) | `diagnostics` | `diagnostic_msgs/DiagnosticArray` | `QOS_DEFAULT` | Every second, `NODE: save splats`: level 0 = saved or nothing saved yet, 1 = being written, or the reason why there are none |
 
@@ -97,7 +98,6 @@ const auto response = call_service<srf_map::SaveMapRequest, srf_map::SaveMapResp
 ## Caveats and limitations
 
 - The service handler runs on the caller's thread and **blocks that thread** for up to `save_map_timeout` seconds until the map arrives.
-- If you call `save()` from inside this node's own callback (same strand), the map callback waits behind it on the same strand and times out. Call it from another node or via the service.
 - Each save creates and cancels a temporary subscription. Canceled subscription handles stay inside the node, so they accumulate slowly over very many saves.
 
 ## Related docs

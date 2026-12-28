@@ -37,6 +37,8 @@ MapSaverNode::MapSaverNode(srf_engine::Context& context, std::string name, std::
       [this](const srf_map::SaveMapRequest& request) {
         return save(request);
       });
+  // 다른 App 의 지도는 구독하는 동안에만 온다: 저장할 때 이미 와 있게 늘 구독한다 (쓰는 것은 save() 가 남은 값에서)
+  subscribe<srf_engine::msgs::OccupancyGrid>("map", [](const srf_engine::msgs::OccupancyGrid&) {}, srf_engine::QOS_LATCHED);
   if (!splats_save_service_.value().empty()) create_wall_timer(1.0, [this] { publish_diagnostics(); });  // 녹화 재생이 끝나 시계가 멈춰도
   if (const std::string topic = declare_parameter<std::string>("map_surface_topic", std::string(srf_engine::MAP_SURFACE_TOPIC_NAME), srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true}).value(); !topic.empty()) {
     surface_subscription_ = subscribe<srf_engine::msgs::PointCloud2>(
@@ -154,7 +156,9 @@ srf_map::SaveMapResponse MapSaverNode::save(const srf_map::SaveMapRequest& reque
                    request.map_mode.c_str());
     return {};
   }
-  // cancel 은 돌고 있는 콜백을 기다리지 않는다: 콜백이 쓰는 것은 이 함수의 스택이 아니라 함께 쥔 상자에 둔다
+  // 마지막에 낸 지도: map_server 의 옛 지도와 cartographer 의 새 지도가 함께 남아 있을 수 있다. 콜백이 아니라 거르는 곳 (where) 에서 받는다 —
+  //   남은 값은 subscribe() 가 돌아오기 전에 모두, 낸 차례로 지나간다. 콜백은 실행기가 바쁘면 옛것만 먼저 올 수 있다
+  // cancel 은 돌고 있는 것을 기다리지 않는다: 쓰는 것은 이 함수의 스택이 아니라 함께 쥔 상자에 둔다
   struct Waiting {
     std::mutex mutex;
     std::condition_variable arrived;
@@ -162,15 +166,15 @@ srf_map::SaveMapResponse MapSaverNode::save(const srf_map::SaveMapRequest& reque
   };
   const auto waiting = std::make_shared<Waiting>();
   srf_engine::Subscription<srf_engine::msgs::OccupancyGrid> subscription = subscribe<srf_engine::msgs::OccupancyGrid>(
-      request.map_topic.empty() ? "map" : request.map_topic,
+      request.map_topic.empty() ? "map" : request.map_topic, [](const srf_engine::msgs::OccupancyGrid&) {}, srf_engine::QOS_LATCHED,
       [waiting](const srf_engine::msgs::OccupancyGrid& grid) {
         {
           std::lock_guard<std::mutex> lock(waiting->mutex);
           waiting->map = std::make_shared<const srf_engine::msgs::OccupancyGrid>(grid);
         }
         waiting->arrived.notify_all();
-      },
-      srf_engine::QOS_LATCHED);
+        return false;
+      });
   std::shared_ptr<const srf_engine::msgs::OccupancyGrid> map;
   {
     std::unique_lock<std::mutex> lock(waiting->mutex);

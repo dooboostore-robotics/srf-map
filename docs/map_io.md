@@ -61,7 +61,8 @@ All errors are thrown as `MapIoError` (file missing, bad format, not a number, �
    - `≤ free_thresh × 100` → 254 (white, free)
    - in between → 205
 4. `<path>.yaml`: `image` (file name only), `mode: trinary`, `resolution`, `origin: [x, y, yaw]`, `negate: 0`, `occupied_thresh`, `free_thresh`.
-5. Returns the path of the yaml written.
+5. Both files are written completely as `<file>.tmp` first and only then renamed. If either cannot be written (the disk is full), the temporary files are removed and `MapIoError` is thrown: a map saved before under the same name stays as it was. `replace_files({{path, content}, …})` does this, also for `markers.yaml`.
+6. Returns the path of the yaml written.
 
 ## Interface
 

@@ -1,8 +1,14 @@
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <atomic>
+#include <csignal>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <iterator>
+#include <map>
 #include <chrono>
 #include <cstring>
 #include <memory>
@@ -590,6 +596,68 @@ SRF_TEST(map_saver_saves_the_newest_map_of_two_nodes) {
     CHECK_EQ(srf_map::LoadMapResponse::RESULT_SUCCESS, server.load("stored.yaml").result);  // 만들던 지도 뒤에 저장된 지도를 불러왔다
     CHECK_EQ(30u, saved());
   }
+  fs::remove_all(directory);
+}
+
+// 디스크가 찼다 (파일 크기를 막는다): 같은 이름의 앞 지도와 마커가 바이트까지 남고, 저장은 실패라고 답한다
+SRF_TEST(a_full_disk_keeps_the_map_saved_before) {
+  const fs::path directory = temp_dir("saver_full_disk");
+  const std::string markers_file = (directory / "room" / "markers.yaml").string();
+  srf_engine::Context context;
+  srf_map::MapSaverNode saver(context, "map_saver", {{"maps_directory", directory.string()}});
+  srf_engine::Node slam(context, "cartographer_node");
+  const auto save = [&](int width, int height) {
+    slam.publish("map", make_grid(width, height), srf_engine::QOS_LATCHED);
+    srf_map::SaveMapRequest request;
+    request.map_url = "room/map";
+    return saver.save(request).result;
+  };
+  const auto files = [&] {
+    std::map<std::string, std::string> all;
+    for (const auto& entry : fs::directory_iterator(directory / "room")) {
+      std::ifstream in(entry.path(), std::ios::binary);
+      all[entry.path().filename().string()] = std::string(std::istreambuf_iterator<char>(in), {});
+    }
+    return all;
+  };
+  const auto full_disk = [](const std::function<bool()>& run) {
+    std::fflush(nullptr);  // 시험의 출력도 파일이면 막힌다
+    struct rlimit before{};
+    ::getrlimit(RLIMIT_FSIZE, &before);
+    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+    const struct rlimit limit{100, before.rlim_max};
+    ::setrlimit(RLIMIT_FSIZE, &limit);
+    const bool done = run();
+    ::setrlimit(RLIMIT_FSIZE, &before);
+    std::signal(SIGXFSZ, handler);
+    return done;
+  };
+  srf_engine::msgs::MapMarkers markers;
+  markers.markers.push_back({});
+  markers.markers.back().name = "dock";
+  CHECK(save(30, 20));
+  srf_map::save_markers(markers, markers_file);
+  const auto before = files();
+  CHECK_EQ(static_cast<std::size_t>(3), before.size());
+
+  CHECK(!full_disk([&] { return save(40, 30); }));  // map.pgm 부터 못 쓴다
+  CHECK(files() == before);
+  CHECK(!full_disk([&] { return save(3, 2); }));  // map.pgm 은 다 썼고 map.yaml 을 못 쓴다
+  CHECK(files() == before);
+  markers.markers.back().name = std::string(200, 'x');
+  CHECK(!full_disk([&] {
+    try {
+      srf_map::save_markers(markers, markers_file);
+      return true;
+    } catch (const std::exception&) {
+      return false;
+    }
+  }));
+  CHECK(files() == before);
+
+  CHECK(save(40, 30));  // 자리가 나면 그대로 저장된다
+  CHECK_EQ(40u, srf_map::load_map((directory / "room" / "map.yaml").string()).info.width);
+  CHECK_EQ(static_cast<std::size_t>(3), files().size());
   fs::remove_all(directory);
 }
 

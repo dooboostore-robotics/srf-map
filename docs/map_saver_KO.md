@@ -39,7 +39,7 @@ sequenceDiagram
    - `map` 은 늘 구독하기도 한다. 그래서 다른 App 의 지도도 저장하기 전에 와 있다. 어느 App 이 냈든 가장 새것을 저장한다: cartographer 를 PC 에 맡긴 로봇도 있다. relay 로 다른 로봇의 `map` 을 받는 App 에서는 그 지도가 저장될 수 있다. 다른 `map_topic` 은 그렇지 않다: 여러 노드가 내는 다른 App 의 것이면 처음 온 것을 저장한다.
 3. **경로**: `map_url` (비우면 `map`) 에서 `.yaml` 확장자를 뗀다. 절대 경로는 그대로 쓰고, 상대 경로는 `maps_directory / url` 이 된다.
 4. **문턱값**: 요청의 `free_thresh`/`occupied_thresh` 가 0 보다 크면 그것을, 아니면 파라미터 기본값을 쓴다.
-5. **쓰기**: [map_io](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_io_KO.md) 의 `save_map` 으로 `<path>.pgm` 과 `<path>.yaml` 을 쓴다 (필요하면 폴더를 만든다).
+5. **쓰기**: [map_io](https://github.com/dooboostore-robotics/srf-map/blob/main/docs/map_io_KO.md) 의 `save_map` 으로 `<path>.pgm` 과 `<path>.yaml` 을 쓴다 (필요하면 폴더를 만든다). 못 쓰면 (디스크가 참) 저장은 실패하고, 같은 이름으로 저장해 둔 앞 지도는 그대로다.
 6. **3D 지도 (없어도 됨)**: 노드는 `map_surface_topic` (기본 `map_surface`, `""` = 끔. 계속 흐르는 토픽이라 늘 구독한다) 의 가장 최근 점구름을 갖고 있는다. 온 것이 있으면 지도 옆에 `surface.ply` (바이너리 PLY: x · y · z, red · green · blue) 로 쓴다. 이것을 못 써도 저장은 실패가 아니다. 이 토픽에는 솎아 낸 점구름이 온다. [map_catalog](map_catalog_KO.md) 로 저장하면 그 뒤에 cartographer 의 `write_state` 가 `surface.ply` 를 솎지 않은 점으로 덮어쓴다.
 7. **가우시안 스플랫 (없어도 됨)**: `splats_save_service` 를 주면 (예: `gaussian_splatting/save`), 이번 저장의 면이 `surface.ply` 에 들어간 뒤 (면을 안 만드는 앱이면 `splats_save_wait` 초 뒤) 스플랫 노드에게 같은 폴더에 `splats.ply` 를 쓰라고 뒤에서 부탁한다. 저장은 그 전에 답하고, 스플랫이 없어도 성공이다. 스플랫이 없는 까닭은 `diagnostics` 의 `<node>: 스플랫 저장` 에 있고, 서비스가 없으면 `message` 에도 있다. 전에 여기 저장한 지도의 `splats.ply` 는 먼저 `splats.ply.bak` 으로 옮기므로, 옛 스플랫이 새 지도 옆에 남지 않는다. 다른 App 의 스플랫 노드는 `rpc_timeout_sec` 보다 오래 걸릴 수 있다 (구멍을 메우는 데 수십 초). 그러면 map_saver 는 파일이 다 될 때까지 최대 10 분 지켜본다. 두 App 이 같은 디스크를 봐야 한다.
 

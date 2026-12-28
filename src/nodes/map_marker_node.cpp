@@ -16,6 +16,7 @@
 #include "srf_engine/util/json.hpp"
 #include "srf_engine/util/strings.hpp"
 #include "srf_engine/util/yaml.hpp"
+#include "srf_map/map_io.hpp"
 
 namespace srf_map {
 
@@ -372,13 +373,7 @@ msgs::MapMarkers load_markers(const std::string& path) {
 void save_markers(const msgs::MapMarkers& markers, const std::string& path) {
   const std::filesystem::path target(path);
   if (target.has_parent_path()) std::filesystem::create_directories(target.parent_path());
-  const auto temp = target.string() + ".tmp";
-  {
-    std::ofstream file(temp);
-    if (!file) throw std::runtime_error("쓸 수 없다: " + path);
-    file << markers_to_yaml(markers);
-  }
-  std::filesystem::rename(temp, target);  // 쓰다 끊겨도 원본이 깨지지 않게
+  replace_files({{target, markers_to_yaml(markers)}});
 }
 
 // ---- 노드 ----

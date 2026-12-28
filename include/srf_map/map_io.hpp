@@ -1,7 +1,10 @@
 #pragma once
 
+#include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "srf_engine/msgs.hpp"
 
@@ -16,7 +19,10 @@ class MapIoError : public std::runtime_error {
 // origin의 yaw 회전은 읽을 때 무시한다 (map_server 지도는 보통 0).
 srf_engine::msgs::OccupancyGrid load_map(const std::string& yaml_path, const std::string& frame_id = "map", double stamp = 0.0);
 
-// path_without_extension에 .pgm + .yaml을 쓴다. 쓴 yaml 경로를 돌려준다.
+// {파일, 내용} 들을 옆의 <파일>.tmp 에 모두 쓴 뒤에 이름을 바꾼다. 하나라도 못 쓰면 (디스크가 참) 임시 파일을 지우고 MapIoError: 앞 파일들은 그대로다.
+void replace_files(const std::vector<std::pair<std::filesystem::path, std::string>>& files);
+
+// path_without_extension에 .pgm + .yaml을 쓴다. 쓴 yaml 경로를 돌려준다. 못 쓰면 MapIoError, 같은 이름의 앞 지도는 그대로다.
 std::string save_map(const srf_engine::msgs::OccupancyGrid& grid, const std::string& path_without_extension,
                      double free_thresh = 0.196, double occupied_thresh = 0.65);
 

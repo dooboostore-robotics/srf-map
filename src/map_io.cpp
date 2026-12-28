@@ -167,6 +167,23 @@ msgs::OccupancyGrid load_map(const std::string& yaml_path, const std::string& fr
   return grid;
 }
 
+void replace_files(const std::vector<std::pair<std::filesystem::path, std::string>>& files) {
+  const auto temp = [](const std::filesystem::path& file) { return std::filesystem::path(file.string() + ".tmp"); };
+  try {
+    for (const auto& [file, content] : files) {
+      std::ofstream stream(temp(file), std::ios::binary);
+      stream << content;
+      stream.close();  // 디스크가 찬 것은 버퍼를 비우는 여기서야 드러난다
+      if (!stream) throw MapIoError("cannot write " + file.string() + " (is the disk full?)");
+    }
+    for (const auto& [file, content] : files) std::filesystem::rename(temp(file), file);
+  } catch (...) {
+    std::error_code none;
+    for (const auto& [file, content] : files) std::filesystem::remove(temp(file), none);
+    throw;
+  }
+}
+
 std::string save_map(const msgs::OccupancyGrid& grid, const std::string& path_without_extension, double free_thresh,
                      double occupied_thresh) {
   const auto& info = grid.info;
@@ -179,38 +196,29 @@ std::string save_map(const msgs::OccupancyGrid& grid, const std::string& path_wi
     std::filesystem::create_directories(base.parent_path());
   }
   const std::filesystem::path image = base.string() + ".pgm";
-  {
-    std::ofstream stream(image, std::ios::binary);
-    if (!stream) {
-      throw MapIoError("PGM을 쓸 수 없다: " + image.string());
-    }
-    stream << "P5\n# CREATOR: srf map_saver " << std::fixed << std::setprecision(3) << info.resolution
-           << " m/pix\n" << info.width << " " << info.height << "\n255\n";
-    for (int y = static_cast<int>(info.height) - 1; y >= 0; --y) {
-      for (std::uint32_t x = 0; x < info.width; ++x) {
-        const int value = grid.data[static_cast<std::size_t>(y) * info.width + x];
-        const int pixel = value < 0 ? kUnknownPixel
-                                    : (value >= occupied_thresh * 100.0 ? kWallPixel
-                                                                       : (value <= free_thresh * 100.0 ? kFreePixel : kUnknownPixel));
-        stream.put(static_cast<char>(pixel));
-      }
+  std::ostringstream pixels;
+  pixels << "P5\n# CREATOR: srf map_saver " << std::fixed << std::setprecision(3) << info.resolution
+         << " m/pix\n" << info.width << " " << info.height << "\n255\n";
+  for (int y = static_cast<int>(info.height) - 1; y >= 0; --y) {
+    for (std::uint32_t x = 0; x < info.width; ++x) {
+      const int value = grid.data[static_cast<std::size_t>(y) * info.width + x];
+      const int pixel = value < 0 ? kUnknownPixel
+                                  : (value >= occupied_thresh * 100.0 ? kWallPixel
+                                                                     : (value <= free_thresh * 100.0 ? kFreePixel : kUnknownPixel));
+      pixels.put(static_cast<char>(pixel));
     }
   }
   const std::filesystem::path yaml = base.string() + ".yaml";
-  {
-    std::ofstream stream(yaml);
-    if (!stream) {
-      throw MapIoError("yaml을 쓸 수 없다: " + yaml.string());
-    }
-    stream << "image: " << image.filename().string() << "\n"
-           << "mode: trinary\n"
-           << "resolution: " << std::setprecision(17) << info.resolution << "\n"
-           << "origin: [" << info.origin.position.x << ", " << info.origin.position.y << ", "
-           << math::yaw_of(info.origin.orientation) << "]\n"
-           << "negate: 0\n"
-           << "occupied_thresh: " << occupied_thresh << "\n"
-           << "free_thresh: " << free_thresh << "\n";
-  }
+  std::ostringstream text;
+  text << "image: " << image.filename().string() << "\n"
+       << "mode: trinary\n"
+       << "resolution: " << std::setprecision(17) << info.resolution << "\n"
+       << "origin: [" << info.origin.position.x << ", " << info.origin.position.y << ", "
+       << math::yaw_of(info.origin.orientation) << "]\n"
+       << "negate: 0\n"
+       << "occupied_thresh: " << occupied_thresh << "\n"
+       << "free_thresh: " << free_thresh << "\n";
+  replace_files({{image, pixels.str()}, {yaml, text.str()}});
   return yaml.string();
 }
 

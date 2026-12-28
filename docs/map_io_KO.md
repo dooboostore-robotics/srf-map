@@ -61,7 +61,8 @@ flowchart TD
    - `≤ free_thresh × 100` → 254 (흰색, 빈 곳)
    - 그 사이 → 205
 4. `<path>.yaml`: `image` (파일 이름만), `mode: trinary`, `resolution`, `origin: [x, y, yaw]`, `negate: 0`, `occupied_thresh`, `free_thresh`.
-5. 쓴 yaml 의 경로를 돌려준다.
+5. 두 파일을 먼저 `<파일>.tmp` 로 끝까지 쓴 다음에 이름을 바꾼다. 하나라도 못 쓰면 (디스크가 참) 임시 파일을 지우고 `MapIoError` 를 던진다: 같은 이름으로 저장해 둔 앞 지도는 그대로다. `replace_files({{경로, 내용}, …})` 가 이 일을 하고, `markers.yaml` 도 이것으로 쓴다.
+6. 쓴 yaml 의 경로를 돌려준다.
 
 ## 인터페이스
 

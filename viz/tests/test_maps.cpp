@@ -326,6 +326,13 @@ SRF_TEST(map_merge_borrows_maps_of_other_apps_and_returns_the_reason) {
   CHECK_EQ(std::size_t{2}, deleted.size());
   CHECK_EQ(std::string("! cancelled"), merge("slow", [](double progress, const std::string&) { return progress < 0.4; }));
   CHECK_EQ(std::size_t{3}, deleted.size());
+
+  std::atomic<bool> closing{false};  // 창을 닫는다 (run_in_background): 합치기가 끝나기를 기다리지 않는다
+  srf_engine::net::detail::call_stop() = &closing;
+  const auto begin = std::chrono::steady_clock::now();
+  CHECK_EQ(std::string("! cancelled"), merge("slow", [&](double progress, const std::string&) { return closing = progress > 0.4, true; }));
+  CHECK(std::chrono::steady_clock::now() - begin < 2s);
+  srf_engine::net::detail::call_stop() = nullptr;
 }
 
 // 터미널: map_merge 가 없는 앱이면 못 누르고, 있으면 불러온 지도 + 고른 것 + 새 이름이 그대로 간다

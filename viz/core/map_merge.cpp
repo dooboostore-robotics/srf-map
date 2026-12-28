@@ -9,6 +9,7 @@
 #include "core/map_text.hpp"
 #include "srf_engine/action.hpp"
 #include "srf_engine/context.hpp"
+#include "srf_engine/net/origin.hpp"
 #include "srf_engine/util/i18n.hpp"
 #include "srf_engine/util/json.hpp"
 #include "srf_map/codecs.hpp"
@@ -80,8 +81,10 @@ std::string merge_maps(srf_engine::Context& context, const srf_engine::net::AppF
   }, to);
   bool cancelled = false;
   auto answer = handle->result(0.2);
-  for (; answer.status == srf_engine::GoalStatus::Accepted; answer = handle->result(0.2))
+  for (; answer.status == srf_engine::GoalStatus::Accepted; answer = handle->result(0.2)) {
+    if (const auto* closing = srf_engine::net::detail::call_stop(); closing != nullptr && *closing) throw srf_engine::i18n::Error("srf-map.merge.cancelled");  // the window closes
     if (stop && !cancelled) cancelled = true, handle->cancel();
+  }
   if (cancelled) throw srf_engine::i18n::Error("srf-map.merge.cancelled");
   const auto* message = std::any_cast<String>(&answer.result);
   if (message == nullptr) throw srf_engine::i18n::Error("srf-map.merge.no_answer");

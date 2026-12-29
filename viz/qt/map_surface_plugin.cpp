@@ -178,9 +178,9 @@ struct Surface {
 };
 
 // 메인 3D 장면에 점으로 겹쳐 그리기 (web 'Live 3D' · 'Loaded 3D' 도구)
-void draw_scene_points(const PointCloudView& view, QPainter& painter, const std::function<std::optional<QPointF>(double, double, double)>& at) {
+void draw_scene_points(const PointCloudView& view, QPainter& painter, const std::function<std::optional<QPointF>(double, double, double)>& at, double scale) {
   for (const std::size_t layer : {kLoaded, kLive}) {
-    if (view.layer_visible(layer)) srf_viz::qt::draw_points(painter, at, view.layer(layer));
+    if (view.layer_visible(layer)) srf_viz::qt::draw_points(painter, at, view.layer(layer), scale);
   }
 }
 
@@ -357,8 +357,8 @@ void MapSurfacePlugin::initialize(VizHost& host) {
   });
   auto in_scene = std::make_shared<bool>(true);
   const QPointer<PointCloudView> guard(view);
-  host.scene().add_overlay([guard, in_scene](QPainter& painter, const std::function<std::optional<QPointF>(double, double, double)>& at) {
-    if (guard && *in_scene && !guard->solid_ready()) draw_scene_points(*guard, painter, at);
+  host.scene().add_overlay([guard, in_scene, &scene = host.scene()](QPainter& painter, const std::function<std::optional<QPointF>(double, double, double)>& at) {
+    if (guard && *in_scene && !guard->solid_ready()) draw_scene_points(*guard, painter, at, scene.point_scale());
   });
   // 상자 · 면은 뒤를 다 가리므로 경로 · 로봇 아래에
   host.scene().add_underlay([guard, in_scene](QPainter& painter, const QMatrix4x4& map_to_clip) {

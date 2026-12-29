@@ -1,4 +1,4 @@
-// 3D 지도 탭 시험: 진짜 fill_holes 파라미터 → 지금 값 · 바꾸기 · 거절 까닭 · 노드가 없으면 칸이 없다
+// 터미널의 3D 지도 화면 시험: 진짜 fill_holes 파라미터 → 지금 값 · 바꾸기 · 거절 까닭 · 노드가 없으면 칸이 없다
 #include <chrono>
 #include <cstdio>
 #include <memory>

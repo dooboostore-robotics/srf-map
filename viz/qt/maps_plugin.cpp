@@ -403,6 +403,7 @@ void MapsPlugin::refresh() {
         }
         if (text.rfind("loaded ", 0) == 0) {
           host_->map_view().fit_map();  // web 과 같다: load 직후 지도 전체가 보이게
+          host_->map_view().set_follow(false);  // the whole map is to be seen, as in the web
         }
       }
     }

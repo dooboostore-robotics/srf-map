@@ -495,6 +495,15 @@ bool MapCatalogNode::set_slam_mode(const std::string& mode) {
   }
 }
 
+std::string MapCatalogNode::slam_mode() {
+  namespace rcl = srf_engine::msgs::rcl_interfaces;
+  try {
+    const auto response = call_service<rcl::GetParametersRequest, rcl::GetParametersResponse>(cartographer_node_.value() + "/get_parameters", {{"mode"}});
+    return response.values.empty() ? std::string() : response.values.front().string_value;
+  } catch (const std::exception&) {
+    return {};
+  }
+}
 
 // SLAM 노드가 지도와 같이 두는 것 (cartographer: 영상 랜드마크) 을 지도 폴더에 저장 · 불러오기. 그 서비스가 없는 SLAM 이면 조용히 넘어간다.
 void MapCatalogNode::sync_slam_state(const std::string& action, const std::string& name) {
@@ -536,12 +545,16 @@ srf_map::LoadMapResponse MapCatalogNode::load_map(const std::string& name, const
     response.result = srf_map::LoadMapResponse::RESULT_MAP_DOES_NOT_EXIST;
     return response;
   }
+  // 지도를 만드는 중이면 먼저 쉬게 한다: 불러온 지도가 나간 뒤에 만들던 지도를 한 번 더 내면 costmap 에 그것이 남는다 (위치 잡기는 지도를 다시 내지 않는다)
+  const bool mapping = slam_mode() == "mapping";
+  if (mapping) set_slam_mode("idle");
   try {
     srf_map::LoadMapRequest load;
     load.map_url = name + "/map.yaml";
     response = call_service<srf_map::LoadMapRequest, srf_map::LoadMapResponse>(
         map_server_.value() + "/load_map", load);
     if (response.result != srf_map::LoadMapResponse::RESULT_SUCCESS) {
+      if (mapping) set_slam_mode("mapping");
       publish_status("load failed: " + name + " (" + std::to_string(response.result) + ")");
       return response;
     }
@@ -560,6 +573,7 @@ srf_map::LoadMapResponse MapCatalogNode::load_map(const std::string& name, const
     publish_status("loaded " + name);
     refresh();
   } catch (const std::exception& error) {
+    if (mapping && slam_mode() == "idle") set_slam_mode("mapping");
     response.result = srf_map::LoadMapResponse::RESULT_UNDEFINED_FAILURE;
     publish_status("load failed: " + std::string(error.what()));
   }

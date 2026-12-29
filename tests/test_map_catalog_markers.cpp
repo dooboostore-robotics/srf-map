@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <utility>
 #include <vector>
 #include <string>
 #include <thread>
@@ -316,6 +317,45 @@ SRF_TEST(map_marker_follows_map_catalog) {
             "map_catalog/save_map", save_new).result));
   CHECK(fs::exists(directory / "explored" / "markers.yaml"));
   CHECK_EQ(1u, srf_map::load_markers((directory / "explored" / "markers.yaml").string()).markers.size());
+  fs::remove_all(directory);
+}
+
+// SLAM 이 지도를 만들다가 (켠 직후) 지도를 불러오면, 만들던 지도의 마지막 한 장이 불러온 지도를 덮지 않는다
+SRF_TEST(map_catalog_loaded_map_is_not_covered_by_the_map_being_made) {
+  const fs::path directory = temp_dir("covered");
+  srf_engine::msgs::OccupancyGrid grid;
+  grid.header = srf_engine::msgs::Header{0.0, "map"};
+  grid.info.resolution = 0.05;
+  grid.info.width = 20;
+  grid.info.height = 10;
+  grid.info.origin.orientation.w = 1.0;
+  grid.data.assign(200, 0);
+  srf_map::save_map(grid, (directory / "room" / "map").string());
+
+  std::mutex mutex;
+  std::uint32_t last = 0;
+  srf_engine::Context context;
+  srf_map::MapServerNode server(context, "map_server", {{"maps_directory", directory.string()}});
+  srf_engine::Node slam(context, "cartographer_node");
+  std::string was = "mapping";
+  auto mode = slam.declare_parameter<std::string>("mode", was, {}, [&](const std::string& value) {
+    if (std::exchange(was, value) != "mapping") return;  // 그만 만들기 직전에 만들던 지도를 한 장 낸다
+    auto made = grid;
+    made.info.width = 5, made.info.height = 5;
+    made.data.assign(25, 0);
+    slam.publish("map", made, srf_engine::QOS_LATCHED);
+  });
+  srf_map::MapCatalogNode catalog(context, "map_catalog", {{"maps_directory", directory.string()}, {"list_period", 10.0}});
+  srf_engine::Node client(context, "client");
+  auto sub = client.subscribe<srf_engine::msgs::OccupancyGrid>("map", [&](const auto& m) {
+    std::lock_guard<std::mutex> lock(mutex);
+    last = m.info.width;
+  }, srf_engine::QOS_LATCHED);
+  client.call_service<srf_map::LoadMapRequest, srf_map::LoadMapResponse>("map_catalog/load_map", srf_map::LoadMapRequest{"room"});
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  CHECK_EQ(std::string("localization"), mode.value());
+  std::lock_guard<std::mutex> lock(mutex);
+  CHECK_EQ(20u, last);
   fs::remove_all(directory);
 }
 

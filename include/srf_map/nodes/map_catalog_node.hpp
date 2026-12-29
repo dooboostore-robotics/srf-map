@@ -85,6 +85,7 @@ class MapCatalogNode final : public srf_engine::Node {
   void publish_map_name();
   void publish_list();
   bool set_slam_mode(const std::string& mode);
+  [[nodiscard]] std::string slam_mode();  // SLAM 노드가 없으면 빈 글
   void sync_markers(const std::string& action, const std::string& name);
   void sync_slam_state(const std::string& action, const std::string& name);  // SLAM 노드의 write_state · load_state (영상 랜드마크)
   [[nodiscard]] std::filesystem::path directory() const;

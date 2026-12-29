@@ -33,3 +33,17 @@ SRF_TEST(map_io_save_and_load_roundtrip) {
   CHECK(loaded.data[2] < 0);     // 모름
   std::filesystem::remove_all(directory);
 }
+
+SRF_TEST(map_io_parse_map_from_bytes) {  // the map of another robot: no file here
+  const std::string yaml = "image: map.pgm\nresolution: 0.1\norigin: [1.0, -2.0, 0.0]\n";
+  std::string asked;
+  const auto image = [&](const std::string& name) { asked = name; return std::string("P5\n# a comment\n2 1\n255\n") + '\0' + static_cast<char>(254); };
+  const auto map = srf_map::parse_map(yaml, image);
+  CHECK_EQ(asked, std::string("map.pgm"));
+  CHECK_EQ(map.info.width, 2U);
+  CHECK_NEAR(map.info.origin.position.y, -2.0, 1e-9);
+  CHECK(map.data[0] == 100 && map.data[1] == 0);
+  bool refused = false;
+  try { (void)srf_map::parse_map(yaml, [](const std::string&) { return std::string("P5\n9 9\n255\nx"); }); } catch (const srf_map::MapIoError&) { refused = true; }
+  CHECK(refused);
+}

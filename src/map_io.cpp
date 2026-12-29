@@ -70,8 +70,7 @@ struct Pgm {
   std::string pixels;
 };
 
-Pgm read_pgm(const std::filesystem::path& path) {
-  const std::string data = read_file(path);
+Pgm parse_pgm(const std::string& data) {
   std::vector<std::string> tokens;
   std::size_t index = 0;
   while (tokens.size() < 4) {
@@ -79,12 +78,12 @@ Pgm read_pgm(const std::filesystem::path& path) {
       ++index;
     }
     if (index >= data.size()) {
-      throw MapIoError("PGM 헤더가 모자란다: " + path.string());
+      throw MapIoError("PGM 헤더가 모자란다");
     }
     if (data[index] == '#') {
       index = data.find('\n', index);
       if (index == std::string::npos) {
-        throw MapIoError("PGM 주석이 끝나지 않는다: " + path.string());
+        throw MapIoError("PGM 주석이 끝나지 않는다");
       }
       ++index;
       continue;
@@ -96,19 +95,19 @@ Pgm read_pgm(const std::filesystem::path& path) {
     tokens.push_back(data.substr(start, index - start));
   }
   if (tokens[0] != "P5" || tokens[3] != "255") {
-    throw MapIoError("8비트 P5 PGM만 읽는다: " + path.string());
+    throw MapIoError("8비트 P5 PGM만 읽는다");
   }
   Pgm pgm;
   try {
     pgm.width = std::stoi(tokens[1]);
     pgm.height = std::stoi(tokens[2]);
   } catch (...) {
-    throw MapIoError("PGM 크기가 숫자가 아니다: " + path.string());
+    throw MapIoError("PGM 크기가 숫자가 아니다");
   }
   const std::size_t pixels_start = index + 1;  // 최댓값 뒤 공백 한 칸
   if (pgm.width <= 0 || pgm.height <= 0 ||
       data.size() < pixels_start + static_cast<std::size_t>(pgm.width) * static_cast<std::size_t>(pgm.height)) {
-    throw MapIoError("PGM 픽셀 수가 모자란다: " + path.string());
+    throw MapIoError("PGM 픽셀 수가 모자란다");
   }
   pgm.pixels = data.substr(pixels_start, static_cast<std::size_t>(pgm.width) * static_cast<std::size_t>(pgm.height));
   return pgm;
@@ -118,14 +117,23 @@ Pgm read_pgm(const std::filesystem::path& path) {
 
 msgs::OccupancyGrid load_map(const std::string& yaml_path, const std::string& frame_id, double stamp) {
   const std::filesystem::path yaml_file(yaml_path);
-  Json values;
+  const std::string yaml = read_file(yaml_file);
   try {
-    values = srf_engine::yaml::parse(read_file(yaml_file));
-  } catch (const srf_engine::yaml::Error& error) {
+    return parse_map(yaml, [&](const std::string& image) { return read_file(yaml_file.parent_path() / image); }, frame_id, stamp);
+  } catch (const MapIoError& error) {
     throw MapIoError(std::string(error.what()) + ": " + yaml_path);
   }
+}
+
+msgs::OccupancyGrid parse_map(const std::string& yaml, const std::function<std::string(const std::string& image)>& read_image, const std::string& frame_id, double stamp) {
+  Json values;
+  try {
+    values = srf_engine::yaml::parse(yaml);
+  } catch (const srf_engine::yaml::Error& error) {
+    throw MapIoError(error.what());
+  }
   if (!values.is_object() || !values.contains("image") || !values["image"].is_string()) {
-    throw MapIoError("yaml에 image가 없다: " + yaml_path);
+    throw MapIoError("yaml에 image가 없다");
   }
   const std::string image = values["image"].as_string();
   const std::string mode = values.contains("mode") ? values["mode"].as_string() : "trinary";
@@ -134,16 +142,16 @@ msgs::OccupancyGrid load_map(const std::string& yaml_path, const std::string& fr
   }
   const double resolution = number(values, "resolution", 0.0);
   if (!(resolution > 0.0)) {
-    throw MapIoError("resolution이 0 이하다: " + yaml_path);
+    throw MapIoError("resolution이 0 이하다");
   }
   const std::vector<double> origin = number_list(values, "origin");
   if (origin.size() != 3) {
-    throw MapIoError("origin은 [x, y, yaw]여야 한다: " + yaml_path);
+    throw MapIoError("origin은 [x, y, yaw]여야 한다");
   }
   const int negate = static_cast<int>(number(values, "negate", 0.0));
   const double free_thresh = number(values, "free_thresh", kFreeThresh);
   const double occupied_thresh = number(values, "occupied_thresh", kOccupiedThresh);
-  const Pgm pgm = read_pgm(yaml_file.parent_path() / image);
+  const Pgm pgm = parse_pgm(read_image(image));
 
   msgs::OccupancyGrid grid;
   grid.header.stamp = stamp;

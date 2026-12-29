@@ -293,7 +293,7 @@ function initMapPicker() {
     const value = robotMapValue(origin);
     const choice = chosen();
     // 바닥 지도와 같은가: base = 바닥이 이 로봇의 지도, same = 같은 지도 (origin · id), other = 다른 지도 (좌표가 어긋날 수 있다)
-    const tone = choice.kind === 'own' ? '' : picked === value ? (choice.kind === 'live' ? 'base' : 'same') : 'other';
+    const tone = choice.kind === 'own' ? '' : choice.kind === 'live' ? (choice.origin === origin ? 'base' : 'other') : picked === value ? 'same' : 'other';
     const note = t((tr) => (name ? `${name}${mapIds?.id ? ` · ${short(mapIds.origin)}/${short(mapIds.id)}` : ''}` : `${tr('srf-map.map.slam_running')} (live)`) + (tone === 'other' ? ` · ${tr('srf-map.map.another_map')}` : ''));
     return { note, tone };
   });

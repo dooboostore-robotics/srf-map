@@ -51,6 +51,8 @@ flowchart TD
 
 All errors are thrown as `MapIoError` (file missing, bad format, not a number, …).
 
+`parse_map(yaml, read_image, …)` does the same from the text of `map.yaml`, for a map that is not on this disk: `read_image(name)` gives the bytes of the image that the yaml names. The viewers read maps of other robots with it.
+
 ### `save_map(grid, path_without_extension, free_thresh = 0.196, occupied_thresh = 0.65)`
 
 1. Throws `MapIoError` if the size is 0 or the `data` length differs from `width × height`.
@@ -67,6 +69,7 @@ All errors are thrown as `MapIoError` (file missing, bad format, not a number, �
 ## Interface
 
 ```cpp
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include "srf_engine/msgs.hpp"
@@ -75,6 +78,8 @@ namespace srf_map {
 class MapIoError : public std::runtime_error { using std::runtime_error::runtime_error; };
 
 srf_engine::msgs::OccupancyGrid load_map(const std::string& yaml_path, const std::string& frame_id = "map", double stamp = 0.0);
+srf_engine::msgs::OccupancyGrid parse_map(const std::string& yaml, const std::function<std::string(const std::string& image)>& read_image,
+                                          const std::string& frame_id = "map", double stamp = 0.0);
 std::string save_map(const srf_engine::msgs::OccupancyGrid& grid, const std::string& path_without_extension,
                      double free_thresh = 0.196, double occupied_thresh = 0.65);
 }

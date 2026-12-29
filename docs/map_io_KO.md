@@ -51,6 +51,8 @@ flowchart TD
 
 오류는 모두 `MapIoError` 로 던진다 (파일 없음, 형식이 틀림, 숫자가 아님 …).
 
+`parse_map(yaml, read_image, …)` 는 같은 일을 `map.yaml` 의 글로 한다. 이 디스크에 없는 지도에 쓴다: `read_image(이름)` 이 yaml 에 적힌 그림 파일의 내용을 준다. 뷰어가 다른 로봇의 지도를 이것으로 읽는다.
+
 ### `save_map(grid, path_without_extension, free_thresh = 0.196, occupied_thresh = 0.65)`
 
 1. 크기가 0 이거나 `data` 길이가 `width × height` 와 다르면 `MapIoError` 를 던진다.
@@ -67,6 +69,7 @@ flowchart TD
 ## 인터페이스
 
 ```cpp
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include "srf_engine/msgs.hpp"
@@ -75,6 +78,8 @@ namespace srf_map {
 class MapIoError : public std::runtime_error { using std::runtime_error::runtime_error; };
 
 srf_engine::msgs::OccupancyGrid load_map(const std::string& yaml_path, const std::string& frame_id = "map", double stamp = 0.0);
+srf_engine::msgs::OccupancyGrid parse_map(const std::string& yaml, const std::function<std::string(const std::string& image)>& read_image,
+                                          const std::string& frame_id = "map", double stamp = 0.0);
 std::string save_map(const srf_engine::msgs::OccupancyGrid& grid, const std::string& path_without_extension,
                      double free_thresh = 0.196, double occupied_thresh = 0.65);
 }

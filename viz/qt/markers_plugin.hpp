@@ -6,9 +6,12 @@
 #include <QSet>
 #include <QString>
 
+#include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
+#include "srf_engine/msgs.hpp"
 #include "srf_viz/qt/viz_plugin.hpp"
 
 class QCheckBox;
@@ -36,6 +39,7 @@ class MarkersPlugin final : public QObject, public srf_viz::qt::VizPlugin {
  private:
   struct State;
   void refresh();
+  void each_drawn(const std::function<void(const srf_engine::msgs::MapMarkers& data, const std::string& selected)>& draw) const;
   void send_upsert();
   void start_pick();
   void stop_pick(const QString& status);

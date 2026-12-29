@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -29,6 +30,7 @@
 #include "core/marker_form.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_viz/core/i18n.hpp"
+#include "srf_viz/qt/app_overlays.hpp"
 #include "srf_viz/qt/background.hpp"
 #include "srf_viz/qt/map_view.hpp"
 #include "srf_viz/qt/scene_view.hpp"
@@ -222,9 +224,12 @@ void draw_draft_2d(QPainter& painter, const At2& at, const std::vector<QPointF>&
 
 struct MarkersPlugin::State {
   std::mutex mutex;
-  msgs::MapMarkers latest;
+  std::map<std::string, msgs::MapMarkers> latest;  // of each App
   bool dirty = false;
-  msgs::MapMarkers shown;  // 목록에 보이는 것 (화면 스레드만)
+  // the screen thread only
+  std::map<std::string, msgs::MapMarkers> drawn;
+  std::string reference;
+  msgs::MapMarkers shown;  // those of the reference, in the list
 };
 
 MarkersPlugin::MarkersPlugin() : VizPlugin({"markers", srf_viz::i18n::english("srf-map.common.map_markers_zones"), "1.0", {"map_markers"}}) {}
@@ -234,13 +239,13 @@ void MarkersPlugin::initialize(VizHost& host) {
   if (dock_ != nullptr) return;
   host_ = &host;
   state_ = std::make_shared<State>();
+  if (auto* overlays = host.app_overlays()) overlays->add_column(AppOverlays::kMarkers);
   VizModel& model = host.model();
   model.node().subscribe<msgs::MapMarkers>(
       "map_markers",
-      [state = state_, &model](const msgs::MapMarkers& message) {
-        if (!model.from_focus()) return;  // 보는 로봇의 것만
+      [state = state_](const msgs::MapMarkers& message) {
         std::lock_guard<std::mutex> lock(state->mutex);
-        state->latest = message;
+        state->latest[srf_engine::net::message_origin().name] = message;
         state->dirty = true;
       },
       srf_engine::QOS_LATCHED);
@@ -342,15 +347,18 @@ void MarkersPlugin::initialize(VizHost& host) {
   const QPointer<MarkersPlugin> guard(this);
   host.map_view().add_overlay([guard](QPainter& painter, const std::function<QPointF(double, double)>& at, double zoom) {
     if (!guard || guard->dock_ == nullptr) return;
-    const std::string selected = guard->selected_name().toStdString();
-    draw_zones_2d(painter, at, guard->state_->shown, guard->hidden_, selected);
-    draw_markers_2d(painter, at, zoom, guard->state_->shown, guard->hidden_, selected);
+    guard->each_drawn([&](const msgs::MapMarkers& data, const std::string& selected) {
+      draw_zones_2d(painter, at, data, guard->hidden_, selected);
+      draw_markers_2d(painter, at, zoom, data, guard->hidden_, selected);
+    });
     draw_draft_2d(painter, at, guard->draft_);
   });
   host.scene().add_overlay([guard](QPainter& painter, const std::function<std::optional<QPointF>(double, double, double)>& at) {
     if (!guard || guard->dock_ == nullptr) return;
-    draw_zones_3d(painter, at, guard->state_->shown, guard->hidden_);
-    draw_markers_3d(painter, at, guard->state_->shown, guard->hidden_);
+    guard->each_drawn([&](const msgs::MapMarkers& data, const std::string&) {
+      draw_zones_3d(painter, at, data, guard->hidden_);
+      draw_markers_3d(painter, at, data, guard->hidden_);
+    });
   });
 
   timer_ = new QTimer(this);
@@ -367,11 +375,24 @@ void MarkersPlugin::shutdown() {
   }
 }
 
+// the markers of every App that is drawn, the reference last. selected: the name chosen in the list, of the reference only
+void MarkersPlugin::each_drawn(const std::function<void(const msgs::MapMarkers& data, const std::string& selected)>& draw) const {
+  const auto* overlays = host_->app_overlays();
+  for (const auto& app : host_->model().drawn_apps()) {
+    const auto found = state_->drawn.find(app);
+    if (found == state_->drawn.end() || (overlays != nullptr && !overlays->draws(app, AppOverlays::kMarkers))) continue;
+    draw(found->second, app == state_->reference ? selected_name().toStdString() : std::string());
+  }
+}
+
 void MarkersPlugin::refresh() {
   {
     std::lock_guard<std::mutex> lock(state_->mutex);
-    if (!state_->dirty) return;
-    state_->shown = state_->latest;
+    const std::string reference = host_->model().focus_robot();
+    if (!state_->dirty && reference == state_->reference) return;
+    state_->drawn = state_->latest;
+    state_->reference = reference;
+    state_->shown = state_->drawn[reference];
     state_->dirty = false;
   }
   const int keep = list_->currentRow();

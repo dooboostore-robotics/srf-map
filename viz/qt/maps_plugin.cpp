@@ -231,6 +231,7 @@ void MapsPlugin::initialize(VizHost& host) {
         std::lock_guard<std::mutex> lock(loaded_mutex_);
         loaded_name_ = message.data;
       }, srf_engine::QOS_LATCHED);
+  model->reception().from_all("map_list");
   list_subscription_ = model->node().subscribe<srf_engine::msgs::String>(
       "map_list", [this](const srf_engine::msgs::String& message) {
         std::lock_guard<std::mutex> lock(loaded_mutex_);

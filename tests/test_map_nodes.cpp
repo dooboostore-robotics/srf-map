@@ -17,7 +17,7 @@
 #include <thread>
 
 #include "srf_engine/cloud_io.hpp"
-#include "srf_engine/time/time.hpp"
+#include "srf_engine/time/simulated_time_source.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_map/map_srv.hpp"
 #include "srf_engine/node.hpp"

@@ -10,8 +10,8 @@
 #include <utility>
 #include <vector>
 
-#include "srf_engine/net/origin.hpp"
-#include "srf_engine/util/i18n.hpp"
+#include "srf_engine/net/publish_target_scope.hpp"
+#include "srf_engine/util/i18n/error.hpp"
 #include "srf_viz/qt/background.hpp"
 #include "srf_viz/qt/viz_model.hpp"
 #include "srf_viz/qt/translator.hpp"

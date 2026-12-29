@@ -17,7 +17,6 @@
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/msgs/nvblox_msgs.hpp"
 #include "srf_engine/net/net_protocol.hpp"
-#include "srf_engine/net/origin.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/util/base64.hpp"
 #include "srf_engine/util/json.hpp"

@@ -25,7 +25,7 @@
 
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/msgs/nvblox_msgs.hpp"
-#include "srf_engine/net/origin.hpp"
+#include "srf_engine/net/publish_target_scope.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_viz/core/i18n.hpp"
 #include "srf_viz/core/block_mesh.hpp"

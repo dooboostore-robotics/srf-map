@@ -12,10 +12,7 @@
 #include "srf_engine/msgs.hpp"
 #include "srf_map/map_srv.hpp"
 #include "srf_engine/node.hpp"
-#include "srf_engine/parameter.hpp"
 #include "srf_engine/qos.hpp"
-#include "srf_engine/service.hpp"
-#include "srf_engine/topic.hpp"
 
 namespace srf_map {
 

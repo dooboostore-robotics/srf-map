@@ -7,10 +7,8 @@
 
 #include "core/map_copy.hpp"
 #include "core/map_text.hpp"
-#include "srf_engine/action.hpp"
+#include "srf_engine/action/action_client.hpp"
 #include "srf_engine/context.hpp"
-#include "srf_engine/net/origin.hpp"
-#include "srf_engine/util/i18n.hpp"
 #include "srf_engine/util/json.hpp"
 #include "srf_map/codecs.hpp"
 #include "srf_map/map_srv.hpp"

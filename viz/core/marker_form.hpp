@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "srf_engine/msgs.hpp"
-#include "srf_engine/util/i18n.hpp"
+#include "srf_engine/util/i18n/text.hpp"
 
 namespace srf_map::viz {
 

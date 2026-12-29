@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "srf_engine/util/i18n.hpp"
+#include "srf_engine/util/i18n/text.hpp"
 #include "marker_form.hpp"
 
 namespace srf_map::viz {

@@ -21,7 +21,7 @@ SRF_TEST(markers_screen_lists_zones_markers_and_toggles_layers) {
   app.install(std::make_unique<srf_map::viz::MarkersTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 120, 30);
 
-  drive.press("k");  // 탭 글자 = 바로 그 탭
+  drive.open_tab("k");
   CHECK(drive.shows("Main › Markers · zones"));
   CHECK(drive.shows("No markers or zones (no map_marker"));
 

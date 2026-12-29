@@ -82,13 +82,13 @@ SRF_TEST(map_page_lists_loads_saves_unloads_and_confirms_delete) {
   robot.publish("map_name", msgs::String{"lab"}, srf_engine::QOS_LATCHED);
   robot.publish("map_status", msgs::String{"loaded lab (localization)"}, srf_engine::QOS_LATCHED);
 
-  drive.press("b");  // 메뉴 글자 = 바로 그 화면
+  drive.open_tab("b");
   CHECK(drive.shows("Main › Map"));
   CHECK(until(drive, [&] { return drive.shows("Loaded map") && drive.shows("loaded lab (localization)") && drive.shows("2 maps."); }));
   CHECK(until(drive, [&] { return drive.shows("2) lab · abcdef/012345"); }));
   CHECK(drive.shows("No saved maps") == false);
-  CHECK(!drive.press("m").shows("Main › Map"));  // m 은 어디서나 메인
-  CHECK(drive.press("b").shows("Main › Map"));
+  CHECK(!drive.press("esc").press("b").shows("Main › Map"));  // 뒤로
+  CHECK(drive.open_tab("b").shows("Main › Map"));
 
   drive.press("u");  // 항목 키 = 바로 실행
   CHECK(until(drive, [&] { std::lock_guard<std::mutex> lock(mutex); return unloaded && drive.shows("The map is unloaded"); }));
@@ -169,7 +169,7 @@ SRF_TEST(slam_config_reads_the_nodes_of_the_running_app) {
   app.install(std::make_unique<srf_map::viz::MapsTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 140, 50);
   slam.publish("map_list", msgs::String{"[]"}, srf_engine::QOS_LATCHED);  // 화면은 제가 받는 토픽을 내는 앱을 고른다
-  drive.press("b");
+  drive.open_tab("b");
   CHECK(until(drive, [&] { return drive.shows("Fill 3D on save: up to 0.3 m") && drive.shows("2D on save: small gaps"); }));
   drive.press("f").press("down").press("enter");  // 작은 구멍만 → 전부
   CHECK(until(drive, [&] { return drive.shows("Fill 3D on save: All of it"); }));
@@ -345,7 +345,7 @@ SRF_TEST(map_page_merges_the_loaded_map_with_the_chosen_ones) {
   srf_viz::tui::TuiDriver drive(app, 160, 36);
   robot.publish("map_list", String{R"([{"name":"hall"},{"name":"lab"},{"name":"office"}])"}, srf_engine::QOS_LATCHED);
   robot.publish("map_name", String{"lab"}, srf_engine::QOS_LATCHED);
-  drive.press("b");
+  drive.open_tab("b");
   CHECK(until(drive, [&] { return drive.shows("3) office"); }));
   drive.press("j");
   CHECK(!drive.shows("Maps to add to lab"));

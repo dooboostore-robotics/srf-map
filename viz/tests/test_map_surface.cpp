@@ -33,7 +33,7 @@ SRF_TEST(map_surface_screen_shows_and_changes_the_holes_to_fill) {
   srf_viz::tui::App app(context, {.title = "t"});
   app.install(std::make_unique<srf_map::viz::MapSurfaceTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 120, 30);
-  drive.press("3");
+  drive.open_tab("3");
   CHECK(shows_soon(drive, "No node builds faces"));
   CHECK(!drive.shows("Fill holes"));
 
@@ -73,7 +73,7 @@ SRF_TEST(map_surface_screen_shows_how_far_the_splats_are) {
   srf_viz::tui::App app(context, {.title = "t"});
   app.install(std::make_unique<srf_map::viz::MapSurfaceTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 120, 30);
-  drive.press("3");
+  drive.open_tab("3");
   srf_engine::Node node(context, "other");
   const auto tell = [&](const std::string& name, const std::string& message, std::int8_t level = 0) {
     srf_engine::msgs::DiagnosticArray array;
@@ -110,7 +110,7 @@ SRF_TEST(map_surface_screen_sends_what_was_picked_when_the_node_comes_back) {
   srf_viz::tui::TuiDriver drive(app, 120, 30);
   auto node = std::make_unique<srf_engine::Node>(context, "point_cloud_reconstruction");
   node->declare_parameter<std::string>("fill_holes", std::string("full"));
-  drive.press("3");
+  drive.open_tab("3");
   CHECK(shows_soon(drive, "Fill holes  All of it"));
   drive.press("h").press("up").press("up").press("enter");
   CHECK(shows_soon(drive, "Fill holes  None"));

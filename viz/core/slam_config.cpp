@@ -50,7 +50,7 @@ bool has(const Json& names, const std::string& name) {
 }
 
 bool is_minor(const std::string& type) {
-  for (const char* package : {"sensor_msgs/", "nav_msgs/", "nvblox_msgs/"})
+  for (const char* package : {"sensor_msgs/", "nav_msgs/", "srf_msgs/"})
     if (type.rfind(package, 0) == 0) return false;
   return true;
 }

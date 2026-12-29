@@ -185,16 +185,16 @@ void MapServerNode::send_when_wanted(SavedFile& saved, srf_engine::Publisher<Mes
   give_back_memory();
 }
 
-srf_engine::msgs::nvblox_msgs::Mesh MapServerNode::read_mesh(const std::string& ply) {
+srf_engine::msgs::srf_msgs::Mesh MapServerNode::read_mesh(const std::string& ply) {
   constexpr float kBlock = 1.0F;  // m
   std::vector<std::array<float, 3>> points;
   std::vector<std::array<std::uint8_t, 3>> colors;
   srf_engine::PlyMesh mesh;
   if (!ply.empty() && srf_engine::read_ply(ply, points, colors, &mesh) && !mesh.triangles.empty()) {
     logger().info("map_server: 3D 지도의 면 %zu 개 (채운 것 %zu) (%s)", mesh.triangles.size(), mesh.filled, ply.c_str());
-    return srf_engine::msgs::nvblox_msgs::make_mesh(points, {}, colors, mesh.triangles, mesh.filled, kBlock, frame_id_.value(), now(), true);
+    return srf_engine::msgs::srf_msgs::make_mesh(points, {}, colors, mesh.triangles, mesh.filled, kBlock, frame_id_.value(), now(), true);
   }
-  srf_engine::msgs::nvblox_msgs::Mesh none;
+  srf_engine::msgs::srf_msgs::Mesh none;
   none.header = {now(), frame_id_.value()}, none.clear = true;
   return none;
 }

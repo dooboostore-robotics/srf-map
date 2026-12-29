@@ -320,7 +320,7 @@ SRF_TEST(map_catalog_switches_cartographer_mode_parameter) {
 
 // surface.ply 의 면: 받는 쪽이 있으면 전체 한 장, 불러온 뒤에 파일이 바뀌면 (cartographer 가 뒤에서 면을 더한다) 다시, 면이 없는 지도 · unload 면 비운다
 SRF_TEST(map_server_publishes_the_faces_of_the_loaded_map) {
-  using srf_engine::msgs::nvblox_msgs::Mesh;
+  using srf_engine::msgs::srf_msgs::Mesh;
   const fs::path directory = temp_dir("mesh");
   for (const char* name : {"faces", "points"}) srf_map::save_map(make_grid(20, 10), (directory / name / "map").string());
   const auto cloud = srf_engine::make_cloud({{5, 5, 5}, {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}}, {{9, 9, 9}, {1, 2, 3}, {1, 2, 3}, {1, 2, 3}, {1, 2, 3}}, "map", 0.0);
@@ -432,7 +432,7 @@ SRF_TEST(map_server_can_be_destroyed_while_it_sends_a_mesh) {
   auto server = std::make_unique<srf_map::MapServerNode>(context, "map_server");
   srf_engine::Node monitor(context, "monitor");
   std::atomic<bool> sending{false};
-  monitor.subscribe<srf_engine::msgs::nvblox_msgs::Mesh>(srf_engine::MAP_MESH_LOADED_TOPIC_NAME, [&](const srf_engine::msgs::nvblox_msgs::Mesh&) {
+  monitor.subscribe<srf_engine::msgs::srf_msgs::Mesh>(srf_engine::MAP_MESH_LOADED_TOPIC_NAME, [&](const srf_engine::msgs::srf_msgs::Mesh&) {
     sending = true;
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }, srf_engine::QOS_LATCHED);

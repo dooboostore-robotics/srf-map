@@ -24,7 +24,7 @@
 #include <utility>
 
 #include "srf_engine/msgs.hpp"
-#include "srf_engine/msgs/nvblox_msgs.hpp"
+#include "srf_engine/msgs/srf_msgs.hpp"
 #include "srf_engine/net/publish_target_scope.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_viz/core/i18n.hpp"
@@ -207,7 +207,7 @@ void MapSurfacePlugin::initialize(VizHost& host) {
         srf_engine::QOS_LATCHED);
   };
   // 면 하나를 넣는다. 전체 (clear) 는 잠그기 전에 만들어 화면을 세우지 않는다. 바뀐 블록이 빠졌으면 false
-  const auto take_mesh = [surface, &model](BlockMesh Surface::*into, const msgs::nvblox_msgs::Mesh& message) {
+  const auto take_mesh = [surface, &model](BlockMesh Surface::*into, const msgs::srf_msgs::Mesh& message) {
     if (!model.from_focus()) return true;
     BlockMesh fresh;
     if (message.clear) fresh.apply(message);
@@ -219,7 +219,7 @@ void MapSurfacePlugin::initialize(VizHost& host) {
     return true;
   };
   // 지금 쌓는 면: 바뀐 블록만 오므로 처음 · 빠졌을 때는 전체를 받아 온다 (그 노드가 없으면 답이 없을 뿐이다: 5 초 뒤에 다시). topic 이 비면 그만 받는다. 다른 로봇이면 다시 부른다
-  const auto listen_live = [this, surface, take_mesh, &model, subscription = std::make_shared<srf_engine::Subscription<msgs::nvblox_msgs::Mesh>>(), turn = std::make_shared<std::atomic<int>>(0)](const QString& topic) {
+  const auto listen_live = [this, surface, take_mesh, &model, subscription = std::make_shared<srf_engine::Subscription<msgs::srf_msgs::Mesh>>(), turn = std::make_shared<std::atomic<int>>(0)](const QString& topic) {
     subscription->cancel();
     const int mine = ++*turn;
     {
@@ -237,7 +237,7 @@ void MapSurfacePlugin::initialize(VizHost& host) {
           [surface, &model, service, turn, mine, robot] {  // 빠진 것 없이 받았나
             const srf_engine::net::detail::PublishTargetScope scope(robot.empty() ? srf_engine::net::AppFilter{} : srf_engine::net::app_named(robot));
             BlockMesh whole;
-            whole.apply(model.node().call_service<msgs::Empty, msgs::nvblox_msgs::Mesh>(service, {}));
+            whole.apply(model.node().call_service<msgs::Empty, msgs::srf_msgs::Mesh>(service, {}));
             std::lock_guard<std::mutex> lock(surface->mutex);
             if (mine != *turn) return true;
             surface->mesh_dirty = true;
@@ -248,16 +248,16 @@ void MapSurfacePlugin::initialize(VizHost& host) {
             QTimer::singleShot(all ? 0 : 5000, this, [again] { (*again)(); });
           });
     };
-    *subscription = model.node().subscribe<msgs::nvblox_msgs::Mesh>(
+    *subscription = model.node().subscribe<msgs::srf_msgs::Mesh>(
         topic.toStdString(),
-        [take_mesh, get_mesh](const msgs::nvblox_msgs::Mesh& message) {
+        [take_mesh, get_mesh](const msgs::srf_msgs::Mesh& message) {
           if (!take_mesh(&Surface::live_mesh, message)) (*get_mesh)();
         },
         srf_engine::QOS_KEEP_ALL);
     (*get_mesh)();
   };
   // 불러온 면 · 스플랫 (메시지 하나가 수십 MB): 처음 고를 때 구독하고, 그 뒤로는 다른 Style 을 봐도 끊지 않는다 — 끊었다 다시 붙으면 로봇이 전부 다시 보낸다. 토픽 · 로봇이 바뀌면 새로
-  const auto listen_loaded = [surface, take_mesh, &model, now = std::make_shared<QString>(), subscription = std::make_shared<srf_engine::Subscription<msgs::nvblox_msgs::Mesh>>()](const QString& topic) {
+  const auto listen_loaded = [surface, take_mesh, &model, now = std::make_shared<QString>(), subscription = std::make_shared<srf_engine::Subscription<msgs::srf_msgs::Mesh>>()](const QString& topic) {
     const QString want = topic + ' ' + QString::fromStdString(model.focus_robot());
     if (topic.isEmpty() || std::exchange(*now, want) == want) return;
     subscription->cancel();
@@ -266,8 +266,8 @@ void MapSurfacePlugin::initialize(VizHost& host) {
       surface->loaded_mesh.clear(), surface->loaded_holes.clear(), ++surface->loaded_revision;
       surface->mesh_dirty = true;
     }
-    *subscription = model.node().subscribe<msgs::nvblox_msgs::Mesh>(
-        topic.toStdString(), [take_mesh](const msgs::nvblox_msgs::Mesh& message) { take_mesh(&Surface::loaded_mesh, message); }, srf_engine::QOS_LATCHED);
+    *subscription = model.node().subscribe<msgs::srf_msgs::Mesh>(
+        topic.toStdString(), [take_mesh](const msgs::srf_msgs::Mesh& message) { take_mesh(&Surface::loaded_mesh, message); }, srf_engine::QOS_LATCHED);
   };
   const auto listen_splats = [surface, &model, now = std::make_shared<QString>(), subscription = std::make_shared<srf_engine::Subscription<msgs::PointCloud2>>()](const QString& topic) {
     const QString want = topic + ' ' + QString::fromStdString(model.focus_robot());
@@ -386,8 +386,8 @@ void MapSurfacePlugin::initialize(VizHost& host) {
   bar->addStretch();
   auto* topics = new QHBoxLayout();
   auto* points = new TopicPicker(model, {srf_viz::i18n::tr_later("srf-map.common.points"), "sensor_msgs/PointCloud2", QString::fromStdString(topics_.points), "map.points"}, tab_);
-  auto* mesh = new TopicPicker(model, {srf_viz::i18n::tr_later("srf-map.map_surface.faces"), "nvblox_msgs/Mesh", QString::fromStdString(topics_.mesh), "map.mesh"}, tab_);
-  auto* loaded_mesh = new TopicPicker(model, {srf_viz::i18n::tr_later("srf-map.map_surface.loaded_faces"), "nvblox_msgs/Mesh", srf_engine::MAP_MESH_LOADED_TOPIC_NAME, "map.mesh_loaded"}, tab_);
+  auto* mesh = new TopicPicker(model, {srf_viz::i18n::tr_later("srf-map.map_surface.faces"), "srf_msgs/Mesh", QString::fromStdString(topics_.mesh), "map.mesh"}, tab_);
+  auto* loaded_mesh = new TopicPicker(model, {srf_viz::i18n::tr_later("srf-map.map_surface.loaded_faces"), "srf_msgs/Mesh", srf_engine::MAP_MESH_LOADED_TOPIC_NAME, "map.mesh_loaded"}, tab_);
   topics->addWidget(points, 1);
   topics->addWidget(mesh, 1);
   auto* loaded_splats = new TopicPicker(model, {srf_viz::i18n::tr_later("srf-map.map_surface.loaded_splats"), "sensor_msgs/PointCloud2", srf_engine::MAP_SPLATS_LOADED_TOPIC_NAME, "map.splats"}, tab_);

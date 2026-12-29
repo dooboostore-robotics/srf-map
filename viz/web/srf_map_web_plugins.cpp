@@ -15,7 +15,7 @@
 #include "core/slam_config.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
-#include "srf_engine/msgs/nvblox_msgs.hpp"
+#include "srf_engine/msgs/srf_msgs.hpp"
 #include "srf_engine/net/net_protocol.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/util/base64.hpp"
@@ -42,7 +42,7 @@ void MapWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_topic({"map_name", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED});
   host.rpc().add_message("map/get_mesh", [&context = host.context()](const srf_engine::Json& params) {  // 이 브라우저만 받는다
     const std::string topic = params["topic"].as_string();
-    const auto mesh = context.services().call<srf_engine::msgs::Empty, srf_engine::msgs::nvblox_msgs::Mesh>(mesh_service(topic), {});
+    const auto mesh = context.services().call<srf_engine::msgs::Empty, srf_engine::msgs::srf_msgs::Mesh>(mesh_service(topic), {});
     srf_engine::net::RpcWriter writer;
     srf_engine::net::find_topic_type(srf_engine::net::Kind::Mesh)->encode(writer, &mesh);
     return srf_viz::web::WebRpc::Message{topic, srf_engine::net::Kind::Mesh, std::move(writer.data)};

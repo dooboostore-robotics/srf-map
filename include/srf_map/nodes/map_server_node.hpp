@@ -9,7 +9,7 @@
 #include <string>
 
 #include "srf_engine/msgs.hpp"
-#include "srf_engine/msgs/nvblox_msgs.hpp"
+#include "srf_engine/msgs/srf_msgs.hpp"
 #include "srf_map/map_srv.hpp"
 #include "srf_map/splats_ply.hpp"
 #include "srf_engine/node.hpp"
@@ -50,7 +50,7 @@ class MapServerNode final : public srf_engine::Node {
   void set_file(SavedFile& saved, const std::string& ply);
   template <class Message, class Read>
   void send_when_wanted(SavedFile& saved, srf_engine::Publisher<Message>& publisher, const Read& read);  // 타이머마다
-  [[nodiscard]] srf_engine::msgs::nvblox_msgs::Mesh read_mesh(const std::string& ply);     // "" · 면이 없으면 빈 것
+  [[nodiscard]] srf_engine::msgs::srf_msgs::Mesh read_mesh(const std::string& ply);     // "" · 면이 없으면 빈 것
   [[nodiscard]] srf_engine::msgs::PointCloud2 read_splats(const std::string& ply);         // "" · 못 읽으면 빈 것
 
   srf_engine::Parameter<std::string> yaml_filename_;

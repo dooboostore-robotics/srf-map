@@ -46,7 +46,7 @@ sequenceDiagram
 4. **결과 코드**: 파일 없음 → 1, `MapIoError` → 2, 그 밖의 예외 → 255, 성공 → 0.
 5. **내리기**: `unload_map` 은 같은 토픽에 빈 0×0 지도 (resolution 0.05) 를 낸다. 구독하는 쪽은 크기 0 을 "지도 없음" 으로 본다.
 6. **3D 지도**: 불러올 때 yaml 옆의 `surface.ply` 를 읽어 `loaded_surface_topic` (latched) 에 `PointCloud2` 하나로 낸다. 점이 150 만 개를 넘으면 칸마다 점 하나만 보낸다 (칸은 1 cm 부터, 들어갈 때까지 키운다). 파일은 그대로다. 파일이 없거나 지도를 내리면 빈 점구름을 내서 앞 지도의 3D 가 남지 않게 한다. 읽기에 실패하면 경고 로그만 남긴다.
-7. **3D 지도의 면**: `surface.ply` 에 면이 있으면 (cartographer 가 3D 지도를 만들거나 `map_mesh_memory_mb` 가 정해져 있으면 저장할 때 더한다) `loaded_mesh_topic` 에 latched `nvblox_msgs/Mesh` 하나로 낸다 (삼각형 480 만 개: 통신으로 34 MB, 2026-12-24 의 값. 나누고 다시 잇는 것은 네트워크가 한다). 그래서 재구성 노드가 없는 로봇에서도 뷰어가 면을 그릴 수 있다. 메운 면 (`property uchar filled`) 은 색의 alpha 가 0.4, 나머지는 0.9 다. 파일은 첫 구독자가 올 때 읽고, 메시지는 지도가 바뀔 때까지 갖고 있는다. 나중에 온 구독자는 저마다 한 번 받고, 먼저 온 쪽에는 더 가지 않는다. 불러온 뒤 파일이 바뀌면 다시 보낸다 (cartographer 가 뒤에서 면을 마저 만든다). 면이 없는 지도나 `unload_map` 은 `clear` 가 든 빈 메시를 보낸다. 면에만 쓰이는 꼭짓점은 `loaded_surface_topic` 에 들어가지 않으므로 costmap 의 장애물이 되지 않는다.
+7. **3D 지도의 면**: `surface.ply` 에 면이 있으면 (cartographer 가 3D 지도를 만들거나 `map_mesh_memory_mb` 가 정해져 있으면 저장할 때 더한다) `loaded_mesh_topic` 에 latched `srf_msgs/Mesh` 하나로 낸다 (삼각형 480 만 개: 통신으로 34 MB, 2026-12-24 의 값. 나누고 다시 잇는 것은 네트워크가 한다). 그래서 재구성 노드가 없는 로봇에서도 뷰어가 면을 그릴 수 있다. 메운 면 (`property uchar filled`) 은 색의 alpha 가 0.4, 나머지는 0.9 다. 파일은 첫 구독자가 올 때 읽고, 메시지는 지도가 바뀔 때까지 갖고 있는다. 나중에 온 구독자는 저마다 한 번 받고, 먼저 온 쪽에는 더 가지 않는다. 불러온 뒤 파일이 바뀌면 다시 보낸다 (cartographer 가 뒤에서 면을 마저 만든다). 면이 없는 지도나 `unload_map` 은 `clear` 가 든 빈 메시를 보낸다. 면에만 쓰이는 꼭짓점은 `loaded_surface_topic` 에 들어가지 않으므로 costmap 의 장애물이 되지 않는다.
 8. **가우시안 스플랫**: 같은 폴더의 `splats.ply` 는 같은 방식으로 `loaded_splats_topic` 에 `PointCloud2` 하나로 나간다. 필드는 3DGS `.ply` 의 칸 그대로이고 (스플랫 500 000 개: 52 MB, 통신으로 44 MB, 2026-12-24 의 값) `map` 프레임이다. 파일이 없거나 `unload_map` 이면 width 0. `float` 칸으로 된 바이너리 little-endian 파일만 읽고, `x y z`, `f_dc_0..2`, `opacity`, `scale_0..2`, `rot_0..3` 이 있어야 한다. 아니면 경고 로그를 남기고 width 0 을 보낸다.
 
 ## 인터페이스
@@ -57,7 +57,7 @@ sequenceDiagram
 |---|---|---|---|---|
 | 출력 | `topic_name` 의 값 (기본 `map`) | `nav_msgs/OccupancyGrid` | `QOS_LATCHED` | 지도 |
 | 출력 | `loaded_surface_topic` 의 값 (기본 `map_surface_loaded`) | `sensor_msgs/PointCloud2` | `QOS_LATCHED` | 불러온 지도의 3D 지도 |
-| 출력 | `loaded_mesh_topic` 의 값 (기본 `map_mesh_loaded`) | `nvblox_msgs/Mesh` | `QOS_LATCHED` | 불러온 3D 지도의 면. 없으면 `clear` 가 든 빈 것 |
+| 출력 | `loaded_mesh_topic` 의 값 (기본 `map_mesh_loaded`) | `srf_msgs/Mesh` | `QOS_LATCHED` | 불러온 3D 지도의 면. 없으면 `clear` 가 든 빈 것 |
 | 출력 | `loaded_splats_topic` 의 값 (기본 `map_splats_loaded`) | `sensor_msgs/PointCloud2` | `QOS_LATCHED` | 불러온 지도의 가우시안 스플랫. 없으면 width 0 |
 
 ### 서비스

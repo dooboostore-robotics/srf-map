@@ -11,11 +11,11 @@ namespace srf_map::viz {
 
 struct Map3dTopics {
   std::string points = srf_engine::MAP_SURFACE_TOPIC_NAME;  // sensor_msgs/PointCloud2, 지금 쌓는 점
-  std::string mesh = "point_cloud_reconstruction/mesh";     // nvblox_msgs/Mesh, 지금 쌓는 면 (재구성 노드)
+  std::string mesh = "point_cloud_reconstruction/mesh";     // srf_msgs/Mesh, 지금 쌓는 면 (재구성 노드)
   std::string splats_node = "gaussian_splatting";           // 스플랫을 만드는 노드: 있으면 그 fill_holes 의 칸 · 얼마나 만들었는지가 보인다
 };
 
-// 지금 쌓는 메시 전체를 받는 서비스 (Empty → nvblox_msgs/Mesh): 메시를 내는 노드의 <노드>/get_mesh
+// 지금 쌓는 메시 전체를 받는 서비스 (Empty → srf_msgs/Mesh): 메시를 내는 노드의 <노드>/get_mesh
 inline std::string mesh_service(const std::string& mesh_topic) {
   return mesh_topic.substr(0, mesh_topic.rfind('/') + 1) + "get_mesh";  // '/' 가 없으면 npos + 1 = 0
 }

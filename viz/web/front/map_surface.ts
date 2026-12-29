@@ -1,4 +1,4 @@
-// 3D 지도: 점 (sensor_msgs/PointCloud2 — 전체 지도의 표면 점 + 색, map 좌표) · 면 (nvblox_msgs/Mesh) · 불러온 가우시안 스플랫 (PointCloud2) 을 3D 탭에 점 · 상자 · voxel · 면 · 스플랫으로 그린다.
+// 3D 지도: 점 (sensor_msgs/PointCloud2 — 전체 지도의 표면 점 + 색, map 좌표) · 면 (srf_msgs/Mesh) · 불러온 가우시안 스플랫 (PointCloud2) 을 3D 탭에 점 · 상자 · voxel · 면 · 스플랫으로 그린다.
 //   지금 쌓은 것: map_surface · point_cloud_reconstruction/mesh (화면에서 다른 토픽을 고를 수 있다) — 불러온 지도: map_surface_loaded · map_mesh_loaded · map_splats_loaded (map_server)
 import { t, tr } from 'srf-viz/i18n';
 import { BlockMesh, drawMesh } from 'srf-viz/mesh3d';
@@ -283,7 +283,7 @@ export function init(viewerHost: SurfaceHost, options: SurfaceOptions = {}) {
   look = pointStyle(controls.look = new DocumentFragment(), 'surface', ['Points', 'Boxes', 'Voxels', 'Mesh', 'Splats']);
   const pick = (choice: Parameters<Picker['start']>[1]) => { const picker = document.createElement('srf-topic-picker'); picker.start(host, choice); controls.topics.push(picker); return picker; };
   points = pick({ label: t('srf-map.common.points'), type: 'sensor_msgs/PointCloud2', kind: 21, topic: options.points || 'map_surface', key: 'map.points', qos: 'latched', onMessage() {} });
-  const mesh = (part: 0 | 1, label: SrfViz.Said, topic: string, key: string, qos: string) => pick({ label, type: 'nvblox_msgs/Mesh', kind: 24, topic, key, qos, allOrigins: true, listening: false, watch: true,
+  const mesh = (part: 0 | 1, label: SrfViz.Said, topic: string, key: string, qos: string) => pick({ label, type: 'srf_msgs/Mesh', kind: 24, topic, key, qos, allOrigins: true, listening: false, watch: true,
     onMessage: (message, origin) => takeMesh(part, message, origin), onChange: () => { forget(part); if (part === 0) restartFill(); } });
   faces = [mesh(0, t('srf-map.map_surface.faces'), options.mesh || 'point_cloud_reconstruction/mesh', 'map.mesh', 'keep_all'), mesh(1, t('srf-map.map_surface.loaded_faces'), 'map_mesh_loaded', 'map.mesh_loaded', 'latched')];
   splatTopic = pick({ label: t('srf-map.map_surface.loaded_splats'), type: 'sensor_msgs/PointCloud2', kind: 21, topic: 'map_splats_loaded', key: 'map.splats', qos: 'latched', allOrigins: true, listening: false, onMessage: takeSplats, onChange: forgetSplats });

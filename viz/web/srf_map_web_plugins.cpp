@@ -308,7 +308,7 @@ void add_slam_config(srf_viz::web::VizWebHost& host) {
   host.add_www(SRF_MAP_VIZ_WEB_WWW);
   host.rpc().add("slam/config", [reader = std::make_shared<SlamConfigReader>(host.context())](const srf_engine::Json& params, const WebRpc::Notify&) {
     return reader->read(params["app"].as_string(), params["fresh"].as_bool()).json();
-  });
+  }, true);
 }
 
 MapsWebPlugin::MapsWebPlugin() : VizWebPlugin({"maps", srf_viz::i18n::english("srf-map.common.map"), "/srf_map.js"}) {}

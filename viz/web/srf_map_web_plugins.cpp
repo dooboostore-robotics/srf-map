@@ -252,7 +252,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
   }, true);
 
   // 지도 합치기: 보는 로봇의 map_merge 액션이 한다. {maps: [{app, name}, …], mine: [있는 지도 이름], name, id} → 끝날 때까지 돈다. 진행은 같은 이름의 이벤트로
-  rpc.add("map/can_merge", [&context](const srf_engine::Json&, const WebRpc::Notify&) {
+  rpc.add_query("map/can_merge", [&context](const srf_engine::Json&, const WebRpc::Notify&) {
     srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = can_merge_maps(context, srf_engine::net::detail::publish_target());
     return result;
@@ -262,7 +262,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
     std::set<std::string> ids;
   };
   auto cancelled = std::make_shared<Cancelled>();
-  rpc.add("map/merge_cancel", [cancelled](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_stop("map/merge_cancel", [cancelled](const srf_engine::Json& params, const WebRpc::Notify&) {
     std::lock_guard<std::mutex> lock(cancelled->mutex);
     cancelled->ids.insert(params["id"].as_string());
     return srf_engine::Json::object();
@@ -306,7 +306,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
 
 void add_slam_config(srf_viz::web::VizWebHost& host) {
   host.add_www(SRF_MAP_VIZ_WEB_WWW);
-  host.rpc().add("slam/config", [reader = std::make_shared<SlamConfigReader>(host.context())](const srf_engine::Json& params, const WebRpc::Notify&) {
+  host.rpc().add_query("slam/config", [reader = std::make_shared<SlamConfigReader>(host.context())](const srf_engine::Json& params, const WebRpc::Notify&) {
     return reader->read(params["app"].as_string(), params["fresh"].as_bool()).json();
   }, true);
 }

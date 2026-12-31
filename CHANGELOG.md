@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Web: `map/merge_cancel` does not wait for what the page sent before it, and what of that is not done yet is refused (needs the srf-viz with `add_stop` and `add_query`).
 - The web plugins are classes, one file each, in a folder per plugin (`viz/web/front/{map,maps,markers,initial_pose,slam_config}/`), and `index.ts` exports `PluginDefinition`s (needs the srf-viz with them). Names of the elements start with `srf-map-`. For other libraries: `InitialPose.of(host)` (was `initialPoseButton`, `initialPoseArmed`, `disarmInitialPose`) and `SlamConfigReader` with `start()` and `stop()` (was `watchSlamConfig`).
 
 ### Fixed

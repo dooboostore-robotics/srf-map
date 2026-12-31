@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Terminal: `MapCatalogModel` and `MarkerCatalog` take the services of the viewer (needs the srf-viz with `core/services/`).
 - Web: a merge is a goal of an action, and its progress comes with it (needs the srf-viz with `add_action`). What the robot is sent is the same.
 - Web: `map/merge_cancel` does not wait for what the page sent before it, and what of that is not done yet is refused (needs the srf-viz with `add_action_cancel` and `add_query_service`).
 - The web plugins are classes, one file each, in a folder per plugin (`viz/web/front/{map,maps,markers,initial_pose,slam_config}/`), and `index.ts` exports `PluginDefinition`s (needs the srf-viz with them). Names of the elements start with `srf-map-`. For other libraries: `InitialPose.of(host)` (was `initialPoseButton`, `initialPoseArmed`, `disarmInitialPose`) and `SlamConfigReader` with `start()` and `stop()` (was `watchSlamConfig`).

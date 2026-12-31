@@ -9,15 +9,15 @@
 #include "srf_viz/core/topic_slot.hpp"
 
 namespace srf_viz::core {
-class Bus;
-class Store;
+class ServiceService;
+class TopicService;
 }  // namespace srf_viz::core
 
 namespace srf_map::viz {
 
 class MapCatalogModel {
  public:
-  MapCatalogModel(srf_viz::core::Bus& bus, srf_viz::core::Store& store);
+  MapCatalogModel(srf_viz::core::TopicService& topics, srf_viz::core::ServiceService& services);
 
   [[nodiscard]] std::string loaded_map() const;
   [[nodiscard]] std::string map_status() const;
@@ -33,7 +33,7 @@ class MapCatalogModel {
   [[nodiscard]] srf_viz::core::TopicSlot<srf_engine::msgs::String>& map_list() { return map_list_; }
 
  private:
-  srf_viz::core::Bus& bus_;
+  srf_viz::core::ServiceService& services_;
   srf_viz::core::TopicSlot<srf_engine::msgs::String>& map_name_;
   srf_viz::core::TopicSlot<srf_engine::msgs::String>& map_status_;
   srf_viz::core::TopicSlot<srf_engine::msgs::String>& map_list_;

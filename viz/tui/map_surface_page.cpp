@@ -7,7 +7,6 @@
 #include "srf_engine/msgs/rcl_interfaces.hpp"
 #include "srf_engine/parameter_rpc.hpp"
 #include "srf_viz/core/i18n.hpp"
-#include "srf_viz/core/bus.hpp"
 #include "srf_viz/tui/app.hpp"
 #include "srf_viz/tui/fill_ask.hpp"
 #include "srf_viz/tui/menus/action_item.hpp"
@@ -32,7 +31,7 @@ MapSurfacePage::MapSurfacePage(tui::App& app, const Map3dTopics& topics) : Menu(
 }
 
 void MapSurfacePage::tick() {
-  const std::string focus = app_.bus().robots().focus(), robot = app_.bus().robots().label(focus);
+  const std::string focus = app_.robots().focus(), robot = app_.robots().label(focus);
   const bool changed = robot != std::exchange(robot_, robot);  // 다른 로봇이거나 앱이 다시 떴다 (새 id)
   for (Fill& fill : fills_) {
     if (changed) fill.now = &fill.by_robot[focus], fill.now->value.clear(), fill.next = {};
@@ -43,7 +42,7 @@ void MapSurfacePage::tick() {
 void MapSurfacePage::read(Fill& fill) {
   fill.next = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   if (fill.node.empty()) return;
-  app_.bus().call<rcl::GetParametersRequest, rcl::GetParametersResponse>(fill.node + "/get_parameters", {{kFillParameter, kFillInitial}}).then(lifetime_.guard(), [this, &fill, turn = ++fill.turn](const core::Result<rcl::GetParametersResponse>& reply) {
+  app_.services().call_service<rcl::GetParametersRequest, rcl::GetParametersResponse>(fill.node + "/get_parameters", {{kFillParameter, kFillInitial}}).then(lifetime_.guard(), [this, &fill, turn = ++fill.turn](const core::Result<rcl::GetParametersResponse>& reply) {
     if (turn != fill.turn) return;
     const auto text = [&](std::size_t i) { return reply && reply.value().values.size() > i ? reply.value().values[i].string_value : std::string(); };
     if (const std::string send = fill.now->read(text(0), text(1)); !send.empty()) set(fill, send, false);
@@ -55,14 +54,14 @@ void MapSurfacePage::set(Fill& fill, const std::string& value, bool targets) {
   rcl::SetParametersRequest request;
   request.parameters.push_back({kFillParameter, srf_engine::parameter_value_message(value)});
   if (!targets) {  // 노드가 새로 생겼다: 기준 ★ 의 것에만
-    app_.ui().run(fill.label, app_.bus().call<rcl::SetParametersRequest, rcl::SetParametersResponse>(fill.node + "/set_parameters", request), lifetime_.guard(), [this, &fill](const rcl::SetParametersResponse& reply) {
+    app_.ui().run(fill.label, app_.services().call_service<rcl::SetParametersRequest, rcl::SetParametersResponse>(fill.node + "/set_parameters", request), lifetime_.guard(), [this, &fill](const rcl::SetParametersResponse& reply) {
       if (!reply.results.empty() && !reply.results[0].successful) app_.ui().toast(srf_viz::i18n::text("srf-map.map_surface.failed", fill.label.c_str(), reply.results[0].reason.c_str()), core::Tone::Error);
       read(fill);
     });
     return;
   }
-  using Replies = std::vector<core::Bus::TargetReply<rcl::SetParametersResponse>>;
-  app_.ui().run(fill.label, app_.bus().call_targets<rcl::SetParametersRequest, rcl::SetParametersResponse>(fill.node + "/set_parameters", request), lifetime_.guard(), [this, &fill](const Replies& replies) {
+  using Replies = std::vector<core::TargetReply<rcl::SetParametersResponse>>;
+  app_.ui().run(fill.label, app_.services().call_service_to_targets<rcl::SetParametersRequest, rcl::SetParametersResponse>(fill.node + "/set_parameters", request), lifetime_.guard(), [this, &fill](const Replies& replies) {
     std::string failures;
     for (const auto& reply : replies) {
       const bool answered = reply.value && !reply.value->results.empty();

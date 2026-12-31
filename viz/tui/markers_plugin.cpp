@@ -16,7 +16,7 @@ MarkersTuiPlugin::MarkersTuiPlugin(std::string menu_key) : menu_key_(std::move(m
 MarkersTuiPlugin::~MarkersTuiPlugin() = default;
 
 void MarkersTuiPlugin::install(srf_viz::tui::App& app) {
-  catalog_ = std::make_unique<MarkerCatalog>(app.store());
+  catalog_ = std::make_unique<MarkerCatalog>(app.topics());
   const MarkerCatalog& catalog = *catalog_;
   app.map().add_layer<core::PolygonLayer>("zones", srf_viz::i18n::tr_later("srf-map.markers.zones"), [&catalog] { return catalog.areas(); });
   app.map().add_layer<core::PoseListLayer>("markers", srf_viz::i18n::tr_later("srf-map.markers.markers"), [&catalog] { return catalog.points(); }, core::palette::kMarker);

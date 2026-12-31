@@ -13,7 +13,7 @@ MapsTuiPlugin::MapsTuiPlugin(std::string menu_key) : menu_key_(std::move(menu_ke
 MapsTuiPlugin::~MapsTuiPlugin() = default;
 
 void MapsTuiPlugin::install(srf_viz::tui::App& app) {
-  model_ = std::make_unique<MapCatalogModel>(app.bus(), app.store());
+  model_ = std::make_unique<MapCatalogModel>(app.topics(), app.services());
   MapCatalogModel& model = *model_;
   app.navigator().route("maps", [&app, &model](const srf_viz::core::Params&) { return std::make_unique<MapsPage>(app, model); });
   // "Map" 만 쓰면 지도를 그리는 화면 (srf-viz 의 "g") 과 메뉴에서 구별이 안 된다

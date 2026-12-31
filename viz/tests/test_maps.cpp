@@ -102,7 +102,7 @@ SRF_TEST(map_page_lists_loads_saves_unloads_and_confirms_delete) {
   std::this_thread::sleep_for(50ms);
   CHECK(get(saved) == "first");
   drive.press("s").press("ctrl+u").type("office ").press("enter").press("y");
-  CHECK(until(drive, [&] { return get(saved) == "office"; }));
+  CHECK(until(drive, [&] { return get(saved) == "office" && drive.shows("Saved: office"); }));  // 답이 오기 전에는 "처리 중" 창이 키를 먹는다
 
   drive.press("1").press("enter");
   drive.press("enter");  // office → 불러오기

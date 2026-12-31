@@ -48,7 +48,7 @@ SRF_TEST(markers_screen_lists_zones_markers_and_toggles_layers) {
   CHECK(drive.shows("● dock  ·  charger (temporary)  (3.00, -1.50, 0.00)"));
 
   // 지도 겹침 항목
-  srf_map::viz::MarkerCatalog catalog(app.store());
+  srf_map::viz::MarkerCatalog catalog(app.topics());
   CHECK(catalog.points().size() == 1u && catalog.points()[0].label == "dock");
   CHECK(catalog.areas().size() == 1u && catalog.areas()[0].points.size() == 4u);
 

@@ -5,7 +5,7 @@
 #include "srf_engine/math.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_viz/core/i18n.hpp"
-#include "srf_viz/core/store.hpp"
+#include "srf_viz/core/services/topic_service.hpp"
 
 namespace srf_map::viz {
 
@@ -24,7 +24,7 @@ std::string MarkerCatalog::Row::text() const {
   return shape + " " + name + "  ·  " + kind + (persistent ? "" : std::string(" ") + srf_viz::tr("srf-map.common.temporary")) + "  " + where;
 }
 
-MarkerCatalog::MarkerCatalog(core::Store& store) : slot_(store.topic<msgs::MapMarkers>("map_markers", srf_engine::QOS_LATCHED)) {}
+MarkerCatalog::MarkerCatalog(core::TopicService& topics) : slot_(topics.subscribe<msgs::MapMarkers>("map_markers", srf_engine::QOS_LATCHED)) {}
 
 std::vector<MarkerCatalog::Row> MarkerCatalog::rows() const {
   std::vector<Row> out;

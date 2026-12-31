@@ -9,7 +9,7 @@
 #include "srf_viz/core/topic_slot.hpp"
 
 namespace srf_viz::core {
-class Store;
+class TopicService;
 }
 
 namespace srf_map::viz {
@@ -27,7 +27,7 @@ class MarkerCatalog {
     [[nodiscard]] std::string text() const;
   };
 
-  explicit MarkerCatalog(srf_viz::core::Store& store);
+  explicit MarkerCatalog(srf_viz::core::TopicService& topics);
 
   [[nodiscard]] bool received() const { return slot_.latest() != nullptr; }
   // 구역 먼저, 그다음 마커

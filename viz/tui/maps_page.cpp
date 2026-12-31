@@ -9,7 +9,6 @@
 #include "core/map_catalog_model.hpp"
 #include "core/map_merge.hpp"
 #include "srf_engine/util/strings.hpp"
-#include "srf_viz/core/bus.hpp"
 #include "srf_viz/core/i18n.hpp"
 #include "srf_viz/tui/app.hpp"
 #include "srf_viz/tui/fill_ask.hpp"
@@ -32,27 +31,27 @@ MapsPage::~MapsPage() {
 }
 
 MapsPage::MapsPage(tui::App& app, MapCatalogModel& model)
-    : Menu(srf_viz::i18n::tr_later("srf-map.common.map")), app_(app), model_(model), reader_(std::make_shared<SlamConfigReader>(app.bus().node().context())) {
+    : Menu(srf_viz::i18n::tr_later("srf-map.common.map")), app_(app), model_(model), reader_(std::make_shared<SlamConfigReader>(app.context())) {
   rebuild();
 }
 
 void MapsPage::tick() {
   if (model_.maps() != shown_maps_) rebuild();
-  const std::string robot = app_.bus().robots().label(app_.bus().robots().focus());
+  const std::string robot = app_.robots().label(app_.robots().focus());
   if (robot != std::exchange(robot_, robot)) config_ = {}, next_ = {};
   if (std::chrono::steady_clock::now() >= next_) read_config(false);
 }
 
 void MapsPage::read_config(bool fresh) {
   next_ = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  app_.bus().run([reader = reader_, robot = robot_, fresh] { return reader->read(robot, fresh); }).then(lifetime_.guard(), [this, turn = ++turn_](const core::Result<SlamConfig>& config) {
+  app_.worker().run(app_.dispatcher(), [reader = reader_, robot = robot_, fresh] { return reader->read(robot, fresh); }).then(lifetime_.guard(), [this, turn = ++turn_](const core::Result<SlamConfig>& config) {
     if (turn == turn_ && config) config_ = config.value();
   });
 }
 
 void MapsPage::set_fill(const std::string& name, const std::string& value) {
-  auto filters = app_.bus().robots().target_filters();
-  auto task = app_.bus().run([&context = app_.bus().node().context(), filters, node = config_.save->node, name, value] { return set_text_parameter(context, filters, node, name, value); });
+  auto filters = app_.robots().target_filters();
+  auto task = app_.worker().run(app_.dispatcher(), [&context = app_.context(), filters, node = config_.save->node, name, value] { return set_text_parameter(context, filters, node, name, value); });
   app_.ui().run(srf_viz::tr("srf-map.maps.fill"), task, lifetime_.guard(), [this](const std::string& failure) {
     app_.ui().toast(failure.empty() ? std::string(srf_viz::tr("srf-map.maps.filling_for_saves_changed")) : srf_viz::i18n::text("srf-map.maps.filling_not_changed_2", failure.c_str()), failure.empty() ? core::Tone::Info : core::Tone::Error);
     read_config(true);
@@ -82,8 +81,8 @@ void MapsPage::rebuild() {
   }, tui::PredicateFn{}, fills);
   add<tui::ActionItem>("u", srf_viz::i18n::tr_later("srf-map.maps.unload_the_map"), [this] { done(srf_viz::tr("srf-map.maps.unload"), model_.unload(), srf_viz::tr("srf-map.maps.the_map_is_unloaded")); });
   add<tui::ActionItem>("j", tui::LabelFn([this] { return std::string(merging_ ? srf_viz::tr("srf-map.merge.cancel_merging") : srf_viz::tr("srf-map.merge.merge_maps")); }), [this] { merge(); }, tui::PredicateFn{}, [this] {
-    const auto to = app_.bus().robots().target();
-    return merging_ != nullptr || can_merge_maps(app_.bus().node().context(), to);
+    const auto to = app_.robots().target();
+    return merging_ != nullptr || can_merge_maps(app_.context(), to);
   });
   shown_maps_ = model_.maps();
   if (shown_maps_.empty()) add<tui::InfoItem>(srf_viz::i18n::tr_later("srf-map.maps.no_saved_maps_map_list"));
@@ -108,7 +107,7 @@ tui::Lines MapsPage::center_lines() {
 }
 
 void MapsPage::open_map(const std::string& name) {
-  const std::string star = app_.bus().robots().focus();  // 묻는 사이 ★ 가 바뀌면 (기억한 로봇이 붙는다) 그 로봇의 지도는 묻지 않은 것
+  const std::string star = app_.robots().focus();  // 묻는 사이 ★ 가 바뀌면 (기억한 로봇이 붙는다) 그 로봇의 지도는 묻지 않은 것
   app_.ui().select(name, {srf_viz::tr("srf-map.maps.load"), srf_viz::tr("srf-map.common.delete")}, [this, name, star](std::optional<std::size_t> picked) {
     if (!picked) return;
     if (*picked == 0) {
@@ -121,7 +120,7 @@ void MapsPage::open_map(const std::string& name) {
     spec.question = srf_viz::tr("srf-map.maps.delete_it");
     spec.danger = true;
     app_.ui().confirm(spec, [this, name, star](bool yes) {
-      if (yes && app_.bus().robots().focus() == star) done(srf_viz::tr("srf-map.common.delete"), model_.remove(name), srf_viz::i18n::text("srf-map.maps.deleted", name.c_str()));
+      if (yes && app_.robots().focus() == star) done(srf_viz::tr("srf-map.common.delete"), model_.remove(name), srf_viz::i18n::text("srf-map.maps.deleted", name.c_str()));
     });
   });
 }
@@ -143,8 +142,8 @@ void MapsPage::save() {
     ask.title = srf_viz::tr("srf-map.maps.save_the_map");
     ask.question = srf_viz::i18n::text("srf-map.maps.is_already_there_overwrite_it_2", name.c_str());
     ask.danger = true;
-    app_.ui().confirm(ask, [this, send, star = app_.bus().robots().focus()](bool yes) {
-      if (yes && app_.bus().robots().focus() == star) send();  // ★ 가 바뀌었으면 그 로봇의 지도는 묻지 않은 것
+    app_.ui().confirm(ask, [this, send, star = app_.robots().focus()](bool yes) {
+      if (yes && app_.robots().focus() == star) send();  // ★ 가 바뀌었으면 그 로봇의 지도는 묻지 않은 것
     });
   });
 }
@@ -156,7 +155,7 @@ void MapsPage::merge() {
   }
   const std::string loaded = model_.loaded_map();
   if (loaded.empty()) return app_.ui().toast(srf_viz::tr("srf-map.merge.load_first"), core::Tone::Error);
-  const auto to = app_.bus().robots().target();  // 줄을 고르는 사이 ★ 가 바뀌어도 이 로봇에
+  const auto to = app_.robots().target();  // 줄을 고르는 사이 ★ 가 바뀌어도 이 로봇에
   std::vector<std::string> mine, others;
   for (const auto& map : shown_maps_) {
     mine.push_back(map.name);
@@ -179,7 +178,7 @@ void MapsPage::merge() {
       if (!name || name->empty()) return;
       if (std::find(mine.begin(), mine.end(), *name) != mine.end()) return app_.ui().toast(srf_viz::i18n::text("srf-map.merge.name_taken", name->c_str()), core::Tone::Error);
       merging_ = std::make_shared<Merging>();
-      app_.bus().run([&context = app_.bus().node().context(), to, maps, mine, name = *name, merging = merging_] {
+      app_.worker().run(app_.dispatcher(), [&context = app_.context(), to, maps, mine, name = *name, merging = merging_] {
         return merge_maps(context, to, maps, mine, name, [&](double progress, const std::string& stage) {
           const std::lock_guard<std::mutex> lock(merging->mutex);
           merging->said = std::to_string(std::lround(100.0 * progress)) + " % · " + stage;

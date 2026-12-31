@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -251,7 +252,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
     return result;
   }, true);
 
-  // 지도 합치기: 보는 로봇의 map_merge 액션이 한다. {maps: [{app, name}, …], mine: [있는 지도 이름], name, id} → 끝날 때까지 돈다. 진행은 같은 이름의 이벤트로
+  // 지도 합치기: 보는 로봇의 map_merge 액션이 한다. {maps: [{app, name}, …], mine: [있는 지도 이름], name, id} → 진행 {progress, stage}, 결과 {message}. id 는 취소에 쓴다: 앞의 것이 끝나기를 기다리는 동안에도 취소할 수 있게 화면이 짓는다
   rpc.add_query("map/can_merge", [&context](const srf_engine::Json&, const WebRpc::Notify&) {
     srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = can_merge_maps(context, srf_engine::net::detail::publish_target());
@@ -267,7 +268,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
     cancelled->ids.insert(params["id"].as_string());
     return srf_engine::Json::object();
   });
-  rpc.add("map/merge", [&context, cancelled](const srf_engine::Json& params, const WebRpc::Notify& notify) {
+  rpc.add_action("map/merge", [&context, cancelled](const srf_engine::Json& params, const WebRpc::Feedback& feedback) -> WebRpc::Goal {
     const std::string id = params["id"].as_string();
     std::vector<MergeMap> maps;
     std::vector<std::string> mine;
@@ -275,15 +276,19 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
       for (const auto& map : params["maps"].as_array()) maps.push_back({map["app"].as_string(), map["name"].as_string()});
     if (params["mine"].is_array())
       for (const auto& name : params["mine"].as_array()) mine.push_back(name.as_string());
-    srf_engine::Json result = srf_engine::Json::object();
-    result["message"] = merge_maps(context, srf_engine::net::detail::publish_target(), maps, mine, params["name"].as_string(), [&](double progress, const std::string& stage) {
-      srf_engine::Json said = srf_engine::Json::object();
-      said["id"] = id, said["progress"] = progress, said["stage"] = stage;
-      notify("map/merge", said);
-      std::lock_guard<std::mutex> lock(cancelled->mutex);
-      return cancelled->ids.erase(id) == 0;
-    });
-    return result;
+    srf_engine::Json answer = srf_engine::Json::object();
+    answer["accepted"] = true, answer["goal_id"] = id;
+    return {answer, [&context, cancelled, feedback, id, maps, mine, name = params["name"].as_string()]() -> std::optional<srf_engine::Json> {
+      srf_engine::Json result = srf_engine::Json::object();
+      result["message"] = merge_maps(context, srf_engine::net::detail::publish_target(), maps, mine, name, [&](double progress, const std::string& stage) {
+        srf_engine::Json said = srf_engine::Json::object();
+        said["progress"] = progress, said["stage"] = stage;
+        feedback(said);
+        std::lock_guard<std::mutex> lock(cancelled->mutex);
+        return cancelled->ids.erase(id) == 0;
+      });
+      return result;
+    }};
   }, true);
 
   rpc.add("map/delete", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {

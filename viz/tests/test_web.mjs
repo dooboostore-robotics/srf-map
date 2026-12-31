@@ -18,7 +18,8 @@ const PAGE = async () => {
     window, references, targetChanges: told(), onTopic: (name, callback) => { (topics[name] ??= []).push(callback); }, addMapTool: (tool) => tools2.push(tool), add3dTool: (tool) => tools3.push(tool), addOverlay() {},
     rpc: async (method, params, timeoutMs, app = star) => { sent.push([method, app]); return answer[method]?.() ?? {}; }, rpcTargets: async () => [],
     sendBinary: (topic) => sent.push([topic, star]), Writer: class { f64() {} str() {} result() { return []; } },
-    reference: () => star, targets: () => [star], apps: () => [{ origin: 'A' }, { origin: 'B' }], appLabel: (origin) => origin, noteReferenceOnly() {}, toast() {}, fitMap() {}, onEvent: () => () => {},
+    reference: () => star, targets: () => [star], apps: () => [{ origin: 'A' }, { origin: 'B' }], appLabel: (origin) => origin, noteReferenceOnly() {}, toast() {}, fitMap() {},
+    sendGoal: async (action, goal, { app }) => { sent.push([action, app]); return { accepted: true, result: new Promise(() => {}) }; }, cancelGoal: async (action, params, { app }) => { sent.push([action, app]); },
   });
   const host = hostOf(), { InitialPose, default: plugins } = await import('/srf_map.js'), { menu } = plugins.maps(host), { factory: panel } = menu;
   const other = document.createElement('div');
@@ -59,7 +60,6 @@ const PAGE = async () => {
     },
     'another robot while the merge window is open': async () => {
       maps();
-      answer['map/merge'] = () => new Promise(() => {});
       press('.merge');
       await wait(50);
       const merge = document.querySelector('srf-map-merge');

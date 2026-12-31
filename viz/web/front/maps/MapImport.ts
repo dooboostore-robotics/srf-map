@@ -67,17 +67,15 @@ export class MapImport {
       ...mine.filter((name) => name !== loaded).map((name) => ({ app: '', name })),
       ...maps.others().flatMap((other) => maps.names(other).map((name) => ({ app: other, name }))),
     ];
-    this.open<MapMerge>(defineMapMerge, { maps, loaded, mine, others, stop: () => host.rpc('map/merge_cancel', { id }, undefined, app), merge: async (chosen, as, tell) => {
-      const off = host.onEvent('map/merge', (said) => { if (said.id === id) tell(t((tr) => `${tr('srf-map.merge.merging')} ${Math.round(100 * said.progress)} % · ${said.stage}`)); });
-      try {
-        host.noteReferenceOnly(t('srf-map.merge.merge_maps'));
-        const done = await host.rpc('map/merge', { maps: [{ app: '', name: loaded }, ...chosen], mine, name: as, id }, LONG, app);
-        this.choose(as, app);
-        host.toast(t('srf-map.merge.merged', as), 6000, true);
-        return done.message;
-      } finally {
-        off();
-      }
+    this.open<MapMerge>(defineMapMerge, { maps, loaded, mine, others, stop: () => host.cancelGoal('map/merge_cancel', { id }, { app }), merge: async (chosen, as, tell) => {
+      host.noteReferenceOnly(t('srf-map.merge.merge_maps'));
+      const goal = await host.sendGoal('map/merge', { maps: [{ app: '', name: loaded }, ...chosen], mine, name: as, id }, {
+        app, timeoutMs: LONG, feedback: ({ progress, stage }) => tell(t((tr) => `${tr('srf-map.merge.merging')} ${Math.round(100 * progress)} % · ${stage}`)),
+      });
+      const { message } = await goal.result;
+      this.choose(as, app);
+      host.toast(t('srf-map.merge.merged', as), 6000, true);
+      return message;
     } });
   }
 

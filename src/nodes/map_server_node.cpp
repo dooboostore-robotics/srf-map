@@ -42,7 +42,7 @@ MapServerNode::MapServerNode(srf_engine::Context& context, std::string name, std
                                                         srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true})),
       loaded_splats_topic_(declare_parameter<std::string>("loaded_splats_topic", srf_engine::MAP_SPLATS_LOADED_TOPIC_NAME,
                                                           srf_engine::msgs::rcl_interfaces::ParameterDescriptor{.read_only = true})) {
-  switch_topic(topic_name_.value(), {.parameter = "enable_map", .warning = "그 뒤에 불러온 지도가 주행 · 위치 추정에 가지 않는다"});
+  switch_topic(topic_name_.value(), {.parameter = "enable_map", .warning = "maps loaded from then on do not reach the navigation and the localization"});
   if (!loaded_surface_topic_.value().empty()) switch_topic(loaded_surface_topic_.value(), {.parameter = "enable_map_surface_loaded"});  // 끌 때 빈 것을 내지 않는다: 재구성 노드가 쌓던 3D 지도를 비운다
   const auto send_file = [this](SavedFile& saved, const std::string& topic, const char* parameter, auto read) {
     if (topic.empty()) return;
@@ -65,7 +65,7 @@ MapServerNode::MapServerNode(srf_engine::Context& context, std::string name, std
   if (!yaml_filename_.value().empty()) {
     const auto response = load(yaml_filename_.value());
     if (response.result != srf_map::LoadMapResponse::RESULT_SUCCESS) {
-      logger().error("시작 지도를 띄우지 못했다: %s", yaml_filename_.value().c_str());
+      logger().error("cannot show the first map: %s", yaml_filename_.value().c_str());
     }
   }
   logger().info("map_server: topic=%s frame=%s maps=%s", topic_name_.value().c_str(),
@@ -99,10 +99,10 @@ srf_map::LoadMapResponse MapServerNode::load(const std::string& url) {
   } catch (const std::filesystem::filesystem_error&) {
     response.result = srf_map::LoadMapResponse::RESULT_MAP_DOES_NOT_EXIST;
   } catch (const srf_map::MapIoError& error) {
-    logger().error("지도를 읽지 못했다: %s", error.what());
+    logger().error("cannot read the map: %s", error.what());
     response.result = srf_map::LoadMapResponse::RESULT_INVALID_MAP_DATA;
   } catch (const std::exception& error) {
-    logger().error("지도를 읽지 못했다: %s", error.what());
+    logger().error("cannot read the map: %s", error.what());
     response.result = srf_map::LoadMapResponse::RESULT_UNDEFINED_FAILURE;
   }
   return response;
@@ -147,16 +147,16 @@ void MapServerNode::publish_surface(const std::string& ply) {
   std::error_code error;
   if (!ply.empty() && std::filesystem::exists(ply, error)) {
     if (srf_engine::read_ply(ply, points, colors)) {
-      logger().info("map_server: 3D 지도 %zu 점 (%s)", points.size(), ply.c_str());
+      logger().info("map_server: 3D map, points: %zu (%s)", points.size(), ply.c_str());
     } else {
-      logger().warn("map_server: 3D 지도를 읽지 못했다: %s", ply.c_str());
+      logger().warn("map_server: cannot read the 3D map: %s", ply.c_str());
     }
   }
   // shortcut: 화면 · 재구성이 받는 양을 묶으려 보내는 것만 솎는다 (파일은 그대로). 한 메시지의 상한 (max_message_size) 은 이보다 훨씬 크다
   constexpr std::size_t kMaxSentPoints = 1'500'000;
   if (points.size() > kMaxSentPoints) {
     thin_cloud(points, colors, kMaxSentPoints);
-    logger().info("map_server: 3D 지도를 %zu 점으로 솎아 보낸다", points.size());
+    logger().info("map_server: 3D map thinned out before it is sent, points: %zu", points.size());
   }
   publish(loaded_surface_topic_.value(), srf_engine::make_cloud(points, colors, frame_id_.value(), now()), srf_engine::QOS_LATCHED);
 }
@@ -191,7 +191,7 @@ srf_engine::msgs::srf_msgs::Mesh MapServerNode::read_mesh(const std::string& ply
   std::vector<std::array<std::uint8_t, 3>> colors;
   srf_engine::PlyMesh mesh;
   if (!ply.empty() && srf_engine::read_ply(ply, points, colors, &mesh) && !mesh.triangles.empty()) {
-    logger().info("map_server: 3D 지도의 면 %zu 개 (채운 것 %zu) (%s)", mesh.triangles.size(), mesh.filled, ply.c_str());
+    logger().info("map_server: 3D map, faces: %zu (filled: %zu) (%s)", mesh.triangles.size(), mesh.filled, ply.c_str());
     return srf_engine::msgs::srf_msgs::make_mesh(points, {}, colors, mesh.triangles, mesh.filled, kBlock, frame_id_.value(), now(), true);
   }
   srf_engine::msgs::srf_msgs::Mesh none;
@@ -211,12 +211,12 @@ srf_engine::msgs::PointCloud2 MapServerNode::read_splats(const std::string& ply)
     if (in.read(reinterpret_cast<char*>(cloud.data.data()), static_cast<std::streamsize>(cloud.data.size()))) {
       cloud.fields = header->fields, cloud.point_step = header->step;
       cloud.width = static_cast<std::uint32_t>(header->count), cloud.row_step = static_cast<std::uint32_t>(cloud.data.size());
-      logger().info("map_server: 스플랫 %zu 개 (%s)", header->count, ply.c_str());
+      logger().info("map_server: splats: %zu (%s)", header->count, ply.c_str());
       return cloud;
     }
     cloud.data = {};
   }
-  logger().warn("map_server: 스플랫을 읽지 못했다: %s", ply.c_str());
+  logger().warn("map_server: cannot read the splats: %s", ply.c_str());
   return cloud;
 }
 

@@ -96,7 +96,7 @@ tui::Lines MapsPage::center_lines() {
   const auto value = [](const std::string& s) { return s.empty() ? std::string("-") : s; };
   tui::Lines lines;
   lines.push_back({.text = srf_viz::tr("srf-map.maps.loaded_map_2"), .value = value(model_.loaded_map())});
-  lines.push_back({.text = srf_viz::tr("srf-map.maps.map_state"), .value = value(model_.map_status())});
+  lines.push_back({.text = srf_viz::tr("srf-map.maps.map_state"), .value = value(srf_viz::i18n::received(model_.map_status()))});
   if (merging_) {
     const std::lock_guard<std::mutex> lock(merging_->mutex);
     lines.push_back({.text = srf_viz::tr("srf-map.merge.merging"), .value = merging_->said});

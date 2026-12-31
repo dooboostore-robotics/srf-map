@@ -26,6 +26,7 @@
 #include "srf_engine/keyframe_cloud_io.hpp"
 #include "srf_engine/math.hpp"
 #include "srf_engine/util/base64.hpp"
+#include "srf_engine/util/i18n/text.hpp"
 #include "srf_engine/util/json.hpp"
 
 namespace srf_map {
@@ -97,7 +98,7 @@ MapCatalogNode::MapCatalogNode(srf_engine::Context& context, std::string name, s
   switch_topic(map_list_topic_.value(), {.parameter = "enable_map_list"});
   switch_topic(map_name_topic_.value(), {.parameter = "enable_map_name"});
   switch_topic(map_status_topic_.value(), {.parameter = "enable_map_status"});
-  switch_topic("initialpose", {.warning = "지도를 불러와도 시작 위치를 위치 추정에 알리지 않는다"});
+  switch_topic("initialpose", {.warning = "a loaded map does not tell the localization where the robot starts"});
   cartographer_node_ =
       declare_parameter<std::string>("cartographer_node", std::string("cartographer_node"));
   map_marker_ = declare_parameter<std::string>("map_marker", std::string("map_marker"));
@@ -182,17 +183,17 @@ void MapCatalogNode::restore() {
       text << file.rdbuf();
       saved = srf_engine::Json::parse(text.str()).value_or(srf_engine::Json());
     } catch (const std::exception& error) {
-      logger().warn("지도 상태 파일을 못 읽었다: %s", error.what());
+      logger().warn("cannot read the state of the maps: %s", error.what());
     }
   }
   if (name.empty()) name = saved["map"].as_string();
   if (!name.empty() && !std::filesystem::exists(directory() / name / "map.yaml")) {
-    logger().warn("마지막 지도 '%s' 가 없다 — default_map 으로", name.c_str());
+    logger().warn("the last map '%s' is not there, using default_map", name.c_str());
     name.clear();
   }
   if (name.empty()) name = default_map_.value();
   if (name.empty()) {
-    logger().info("불러올 지도가 없다 (지도 상태 파일·default_map 없음)");
+    logger().info("no map to load (no state of the maps, no default_map)");
     return;
   }
   // 위치는 같은 지도에서 적은 것만 (다른 지도의 좌표는 뜻이 없다)
@@ -202,7 +203,7 @@ void MapCatalogNode::restore() {
     p.orientation = srf_engine::math::from_yaw(saved["pose"]["yaw"].as_double());
     pose = p;
   }
-  logger().info("마지막 지도로 시작: %s (%s)", name.c_str(), pose ? "마지막 위치" : "출발 마커");
+  logger().info("starting with the last map: %s (%s)", name.c_str(), pose ? "the last position" : "the start marker");
   (void)load_map(name, pose);
 }
 
@@ -284,7 +285,7 @@ void MapCatalogNode::save_state() {
     file << state.dump() << "\n";
   }
   std::filesystem::rename(temp, path, ec);  // 쓰다가 꺼져도 앞 파일이 남는다
-  if (ec) logger().warn("지도 상태 저장 실패 %s: %s", path.string().c_str(), ec.message().c_str());
+  if (ec) logger().warn("the state of the maps was not saved %s: %s", path.string().c_str(), ec.message().c_str());
 }
 
 // 지도 마커를 지도와 같이 불러오기·저장·비우기. map_marker 노드가 없으면 한 번만 알리고 넘어간다.
@@ -301,12 +302,12 @@ void MapCatalogNode::sync_markers(const std::string& action, const std::string& 
     const std::string path = (directory() / name / "markers.yaml").string();
     const auto result = call_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(node + "/" + action, srf_engine::msgs::String{path});
     if (!result.data) {
-      logger().warn("지도 마커 %s 실패: %s", action.c_str(), path.c_str());
+      logger().warn("map markers, %s failed: %s", action.c_str(), path.c_str());
     }
   } catch (const std::exception& error) {
     if (!marker_warned_) {
       marker_warned_ = true;
-      logger().warn("지도 마커를 묶지 못했다 (%s 노드가 없나?): %s", node.c_str(), error.what());
+      logger().warn("cannot reach the map markers (is there no node %s?): %s", node.c_str(), error.what());
     }
   }
 }
@@ -334,7 +335,7 @@ void MapCatalogNode::announce_start(const std::string& name, const std::optional
     initial.pose.pose = *restored;
     initial.pose.covariance[0] = initial.pose.covariance[7] = 0.10 * 0.10;
     initial.pose.covariance[35] = (5.0 * 3.14159265358979323846 / 180.0) * (5.0 * 3.14159265358979323846 / 180.0);
-    logger().info("마지막 위치 (%.2f, %.2f) 를 initialpose 로", restored->position.x, restored->position.y);
+    logger().info("the last position (%.2f, %.2f) goes to initialpose", restored->position.x, restored->position.y);
     send(initial);
     return;
   }
@@ -347,7 +348,7 @@ void MapCatalogNode::announce_start(const std::string& name, const std::optional
       if (srf_map::marker_property(marker.properties, "role") == role) start = marker;
     }
   } catch (const std::exception& error) {
-    logger().warn("출발 위치 마커를 못 읽었다: %s", error.what());
+    logger().warn("cannot read the start marker: %s", error.what());
     return;
   }
   if (!start) return;
@@ -357,7 +358,7 @@ void MapCatalogNode::announce_start(const std::string& name, const std::optional
   // 지도에 적어 둔 출발 위치는 정확하다: σ 5 cm · 3° (CartographerNode 가 이 범위 안에서만 맞춘다 — 0 이면 넓게 찾는다)
   initial.pose.covariance[0] = initial.pose.covariance[7] = 0.05 * 0.05;
   initial.pose.covariance[35] = (3.0 * 3.14159265358979323846 / 180.0) * (3.0 * 3.14159265358979323846 / 180.0);
-  logger().info("출발 위치 '%s' (%.2f, %.2f) 를 initialpose 로", start->name.c_str(), start->pose.position.x,
+  logger().info("the start '%s' (%.2f, %.2f) goes to initialpose", start->name.c_str(), start->pose.position.x,
                 start->pose.position.y);
   send(initial);
 }
@@ -484,13 +485,13 @@ bool MapCatalogNode::set_slam_mode(const std::string& mode) {
                                        srf_engine::msgs::rcl_interfaces::SetParametersResponse>(
         cartographer_node_.value() + "/set_parameters", request);
     if (!response.results.empty() && !response.results.front().successful) {
-      logger().warn("Cartographer mode=%s 실패: %s", mode.c_str(),
+      logger().warn("Cartographer mode=%s failed: %s", mode.c_str(),
                     response.results.front().reason.c_str());
       return false;
     }
     return true;
   } catch (const std::exception& error) {
-    logger().warn("Cartographer mode=%s 실패: %s", mode.c_str(), error.what());
+    logger().warn("Cartographer mode=%s failed: %s", mode.c_str(), error.what());
     return false;
   }
 }
@@ -682,20 +683,20 @@ bool map_file_allowed(const std::string& file) {
 GetMapFileResponse MapCatalogNode::on_get_file(const GetMapFileRequest& request) {
   const std::string what = request.name + "/" + request.file;
   const auto path = directory() / request.name / request.file;
-  if (!safe_name(request.name) || !map_file_allowed(request.file) || !std::filesystem::exists(path)) return {false, "없다: " + what, {}};
+  if (!safe_name(request.name) || !map_file_allowed(request.file) || !std::filesystem::exists(path)) return {false, srf_engine::i18n::english("srf-map.catalog.no_file") + (": " + what), {}};
   std::ifstream in(path, std::ios::binary | std::ios::ate);
   const auto size = static_cast<std::streamoff>(in.tellg());
-  if (size < 0) return {false, "못 읽는다: " + what, {}};
+  if (size < 0) return {false, srf_engine::i18n::english("srf-map.catalog.cannot_read") + (": " + what), {}};
   GetMapFileResponse reply{true, "", std::vector<std::uint8_t>(static_cast<std::size_t>(size))};
   in.seekg(0);
   in.read(reinterpret_cast<char*>(reply.data.data()), size);
-  if (!in) return {false, "못 읽는다: " + what, {}};
+  if (!in) return {false, srf_engine::i18n::english("srf-map.catalog.cannot_read") + (": " + what), {}};
   return reply;
 }
 
 // .tmp 에 다 쓴 뒤 이름을 바꾼다: 쓰다가 끊겨도 반쪽 파일이 지도가 되지 않는다. 같은 이름이 있으면 덮어쓴다
 PutMapFileResponse MapCatalogNode::on_put_file(const PutMapFileRequest& request) {
-  if (!safe_name(request.name) || !map_file_allowed(request.file)) return {false, "이름이 맞지 않는다: " + request.name + "/" + request.file};
+  if (!safe_name(request.name) || !map_file_allowed(request.file)) return {false, srf_engine::i18n::english("srf-map.catalog.bad_name") + (": " + request.name) + "/" + request.file};
   try {
     const std::filesystem::path dir = directory() / request.name;
     std::filesystem::create_directories(dir);
@@ -706,7 +707,7 @@ PutMapFileResponse MapCatalogNode::on_put_file(const PutMapFileRequest& request)
     if (!out) {
       std::error_code ignored;
       std::filesystem::remove(tmp, ignored);  // 디스크가 찼다
-      return {false, "쓰지 못했다: " + request.file};
+      return {false, srf_engine::i18n::english("srf-map.catalog.not_written") + (": " + request.file)};
     }
     std::filesystem::rename(tmp, dir / request.file);
     refresh();
@@ -763,7 +764,7 @@ srf_engine::msgs::String MapCatalogNode::on_put_image(const srf_engine::msgs::St
   const std::string yaml = params["yaml"].as_string();  // 비어 있으면 map.yaml 은 그대로 (새 지도면 from 것을 복사)
   if (!safe_name(name)) return srf_engine::msgs::String{json_reply(false, "invalid map name: " + name)};
   const auto bytes = srf_engine::base64::decode(params["pgm"].as_string());
-  if (!bytes) return srf_engine::msgs::String{json_reply(false, "base64 가 아니다")};
+  if (!bytes) return srf_engine::msgs::String{json_reply(false, srf_engine::i18n::english("srf-map.catalog.not_base64"))};
   const auto offset = static_cast<std::size_t>(params["offset"].as_int(0));
   const auto total = static_cast<std::size_t>(params["total"].as_int(0));  // 0 = map.yaml 만 저장
   std::string whole;
@@ -771,18 +772,18 @@ srf_engine::msgs::String MapCatalogNode::on_put_image(const srf_engine::msgs::St
     // 조각을 순서대로 모은다 (offset 0 이면 새로 시작)
     std::lock_guard<std::mutex> lock(image_mutex_);
     if (offset == 0) { image_name_ = name; image_bytes_.clear(); }
-    if (image_name_ != name || image_bytes_.size() != offset) return srf_engine::msgs::String{json_reply(false, "조각 순서가 어긋났다")};
+    if (image_name_ != name || image_bytes_.size() != offset) return srf_engine::msgs::String{json_reply(false, srf_engine::i18n::english("srf-map.catalog.pieces_out_of_order"))};
     image_bytes_.append(reinterpret_cast<const char*>(bytes->data()), bytes->size());
-    if (image_bytes_.size() < total) return srf_engine::msgs::String{json_reply(true, "조각 받음")};
+    if (image_bytes_.size() < total) return srf_engine::msgs::String{json_reply(true, srf_engine::i18n::english("srf-map.catalog.piece_received"))};
     whole.swap(image_bytes_);
     image_name_.clear();
     if (whole.size() != total || whole.size() < 3 || whole[0] != 'P' || whole[1] != '5') {
-      return srf_engine::msgs::String{json_reply(false, "map.pgm (P5) 이 아니다")};
+      return srf_engine::msgs::String{json_reply(false, srf_engine::i18n::english("srf-map.catalog.not_a_pgm"))};
     }
   }
   if (!yaml.empty() && (yaml.find("image:") == std::string::npos || yaml.find("resolution:") == std::string::npos ||
                         yaml.find("origin:") == std::string::npos)) {
-    return srf_engine::msgs::String{json_reply(false, "map.yaml 에 image·resolution·origin 이 있어야 한다")};
+    return srf_engine::msgs::String{json_reply(false, srf_engine::i18n::english("srf-map.catalog.yaml_needs"))};
   }
   const std::filesystem::path dir = directory() / name;
   try {
@@ -790,14 +791,14 @@ srf_engine::msgs::String MapCatalogNode::on_put_image(const srf_engine::msgs::St
     if (exists) {
       // map.pgm 은 크기가 달라지면 안 된다 (같은 칸 수로만 고친다). 원본은 .bak 으로 남긴다.
       if (total > 0 && std::filesystem::file_size(dir / "map.pgm") != whole.size()) {
-        return srf_engine::msgs::String{json_reply(false, "크기가 원래 지도와 다르다")};
+        return srf_engine::msgs::String{json_reply(false, srf_engine::i18n::english("srf-map.catalog.size_differs"))};
       }
       for (const char* file : {"map.pgm", "map.yaml"}) {
         std::filesystem::copy_file(dir / file, dir / (std::string(file) + ".bak"), std::filesystem::copy_options::overwrite_existing);
       }
     } else {
       if (!safe_name(from) || !std::filesystem::exists(directory() / from / "map.yaml")) {
-        return srf_engine::msgs::String{json_reply(false, "새 이름으로 저장하려면 원본 지도(from)가 필요하다")};
+        return srf_engine::msgs::String{json_reply(false, srf_engine::i18n::english("srf-map.catalog.needs_the_original"))};
       }
       std::filesystem::create_directories(dir);
       for (const char* file : {"map.pgm", "map.yaml", "map.id", "markers.yaml", "surface.ply"}) {  // map.id: 갈라져 나온 지도가 원본의 origin 을 잇는다
@@ -815,7 +816,7 @@ srf_engine::msgs::String MapCatalogNode::on_put_image(const srf_engine::msgs::St
       {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         out.write(content.data(), static_cast<std::streamsize>(content.size()));
-        if (!out) throw std::runtime_error(std::string(file) + " 쓰기 실패");
+        if (!out) throw std::runtime_error(std::string(srf_engine::i18n::english("srf-map.catalog.write_failed")) + ": " + file);
       }
       std::filesystem::rename(tmp, dir / file);
     };
@@ -848,7 +849,7 @@ srf_engine::msgs::String MapCatalogNode::on_put_image(const srf_engine::msgs::St
       srf_map::save_markers(markers, path);
       renew_map_id(dir);
     } catch (const std::exception& error) {
-      return srf_engine::msgs::String{json_reply(false, std::string("출발 위치 저장 실패: ") + error.what())};
+      return srf_engine::msgs::String{json_reply(false, std::string(srf_engine::i18n::english("srf-map.catalog.start_not_saved")) + ": " + error.what())};
     }
   }
   const bool reload = loaded_name() == name;
@@ -858,7 +859,7 @@ srf_engine::msgs::String MapCatalogNode::on_put_image(const srf_engine::msgs::St
   }
   refresh();
   publish_status("edited " + name);
-  return srf_engine::msgs::String{json_reply(true, reload ? "저장하고 다시 불러왔다" : "저장했다")};
+  return srf_engine::msgs::String{json_reply(true, reload ? srf_engine::i18n::english("srf-map.catalog.saved_and_loaded") : srf_engine::i18n::english("srf-map.catalog.saved"))};
 }
 
 srf_map::DeleteMapResponse MapCatalogNode::on_delete(const srf_map::DeleteMapRequest& request) {
@@ -897,7 +898,7 @@ srf_map::DeleteMapResponse MapCatalogNode::on_delete(const srf_map::DeleteMapReq
     try {
       call_service<srf_engine::msgs::Empty, srf_engine::msgs::Empty>(map_server_.value() + "/unload_map", srf_engine::msgs::Empty{});
     } catch (const std::exception& exception) {
-      logger().warn("map_server unload 실패: %s", exception.what());
+      logger().warn("map_server unload failed: %s", exception.what());
     }
     set_slam_mode("idle");
     sync_markers("clear", name);
@@ -919,7 +920,7 @@ srf_engine::msgs::Empty MapCatalogNode::on_unload(const srf_engine::msgs::Empty&
   try {
     call_service<srf_engine::msgs::Empty, srf_engine::msgs::Empty>(map_server_.value() + "/unload_map", srf_engine::msgs::Empty{});
   } catch (const std::exception& error) {
-    logger().warn("map_server unload 실패: %s", error.what());
+    logger().warn("map_server unload failed: %s", error.what());
   }
   set_slam_mode("idle");
   sync_markers("clear", {});
@@ -955,13 +956,13 @@ srf_engine::msgs::Bool MapCatalogNode::on_set_slam_mode(const srf_engine::msgs::
         (void)call_service<srf_engine::msgs::Empty, srf_engine::msgs::Empty>(map_server_.value() + "/unload_map",
                                                      srf_engine::msgs::Empty{});
       } catch (const std::exception& error) {
-        logger().warn("mapping 전환: map_server unload 실패: %s", error.what());
+        logger().warn("switching to mapping: map_server unload failed: %s", error.what());
       }
       publish_map_name();
     }
     set_state_map("");  // 새 지도를 만드는 중 — 저장하면 그 이름이 지금 지도가 된다
   }
-  publish_status(applied ? "slam mode: " + mode : "slam mode 실패: " + mode);
+  publish_status(applied ? "slam mode: " + mode : srf_engine::i18n::english("srf-map.catalog.slam_mode_failed") + (": " + mode));
   return srf_engine::msgs::Bool{applied};
 }
 

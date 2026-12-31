@@ -9,6 +9,7 @@
 
 #include "srf_engine/cloud_io.hpp"
 #include "srf_engine/keyframe_cloud_io.hpp"
+#include "srf_engine/util/i18n/text.hpp"
 #include "srf_map/map_io.hpp"
 #include "srf_map/splats_ply.hpp"
 
@@ -75,7 +76,7 @@ std::string MapSaverNode::save_splats(const std::filesystem::path& directory, st
     if (std::filesystem::exists(file, none)) std::filesystem::rename(file, old, none);
     if (std::filesystem::exists(file, none)) std::filesystem::remove(file, none);
     if (service.empty()) return "";
-    splats_of_ = directory.filename().string(), splats_why_ = "적는 중";
+    splats_of_ = directory.filename().string(), splats_why_ = "being written";
   }
   splats_changed_.notify_all();  // 기다리던 앞의 것
   splats_job_ = std::async(std::launch::async, [this, service, directory, file, old, turn, before, previous = std::move(splats_job_)]() mutable {
@@ -102,8 +103,8 @@ std::string MapSaverNode::save_splats(const std::filesystem::path& directory, st
     for (const auto& entry : std::filesystem::directory_iterator(directory, stale))
       if (entry.path().filename().string().starts_with(saving)) std::filesystem::remove(entry.path(), stale);
     try {
-      if (!call_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(service, {written.string()}).data) why = service + " 가 못 적었다 (배운 스플랫이 없을 수 있다)";
-      else if (!read_splats_header(written.string())) why = service + " 가 적은 것을 읽지 못했다";
+      if (!call_service<srf_engine::msgs::String, srf_engine::msgs::Bool>(service, {written.string()}).data) why = service + " did not write them (perhaps no splats are learned yet)";
+      else if (!read_splats_header(written.string())) why = service + " wrote a file that cannot be read";
     } catch (const srf_engine::ServiceNotFoundError& error) {
       why = error.what();
     } catch (const std::exception& error) {
@@ -122,15 +123,15 @@ std::string MapSaverNode::save_splats(const std::filesystem::path& directory, st
     if (failed) why = failed.message();
     std::error_code gone;
     std::filesystem::remove(kept && why.empty() ? old : written, gone);
-    if (!why.empty()) logger().warn("map_saver: 스플랫 없이 저장했다 (%s): %s", directory.c_str(), why.c_str());
-    else if (kept) logger().info("map_saver: 스플랫 저장 (%s)", file.c_str());
+    if (!why.empty()) logger().warn("map_saver: saved without the splats (%s): %s", directory.c_str(), why.c_str());
+    else if (kept) logger().info("map_saver: splats saved (%s)", file.c_str());
     if (splats_turn_ == turn) splats_why_ = why;
     const bool tell = !closing_;
     lock.unlock();
     if (tell) publish_diagnostics();
   });
-  if (!context().services().has_service(service)) return "스플랫은 빠질 수 있다: " + service + " 가 이 앱에 없다 (다른 앱에 있으면 뒤에서 적는다 — 결과는 진단)";
-  return "스플랫은 뒤에서 적는다 (결과는 진단)";
+  if (!context().services().has_service(service)) return srf_engine::i18n::english("srf-map.saver.no_splat_service") + (": " + service);
+  return srf_engine::i18n::english("srf-map.saver.splats_later");
 }
 
 void MapSaverNode::publish_diagnostics() {
@@ -152,7 +153,7 @@ void MapSaverNode::publish_diagnostics() {
 srf_map::SaveMapResponse MapSaverNode::save(const srf_map::SaveMapRequest& request) {
   std::lock_guard<std::mutex> saving(save_mutex_);
   if (request.image_format != "pgm" || request.map_mode != "trinary") {
-    logger().error("pgm/trinary만 저장한다: %s/%s", request.image_format.c_str(),
+    logger().error("only pgm/trinary can be saved: %s/%s", request.image_format.c_str(),
                    request.map_mode.c_str());
     return {};
   }
@@ -180,7 +181,7 @@ srf_map::SaveMapResponse MapSaverNode::save(const srf_map::SaveMapRequest& reque
     std::unique_lock<std::mutex> lock(waiting->mutex);
     if (!waiting->arrived.wait_for(lock, std::chrono::duration<double>(save_map_timeout_.value()),
                                    [&] { return waiting->map != nullptr; })) {
-      logger().error("map 토픽을 %0.1f초 안에 받지 못했다", save_map_timeout_.value());
+      logger().error("no map topic within %0.1f s", save_map_timeout_.value());
       subscription.cancel();
       return {};
     }
@@ -193,7 +194,7 @@ srf_map::SaveMapResponse MapSaverNode::save(const srf_map::SaveMapRequest& reque
   try {
     const auto before = std::filesystem::file_time_type::clock::now();
     const std::string path = srf_map::save_map(*map, resolve(request.map_url), free, occupied);
-    logger().info("지도 저장: %s", path.c_str());
+    logger().info("map saved: %s", path.c_str());
     std::shared_ptr<const srf_engine::msgs::PointCloud2> surface;
     {
       std::lock_guard<std::mutex> lock(surface_mutex_);
@@ -201,11 +202,11 @@ srf_map::SaveMapResponse MapSaverNode::save(const srf_map::SaveMapRequest& reque
     }
     // 3D 지도: 2D 지도와 같은 좌표계 · 같은 때의 것을 옆에 둔다 (없으면 2D 만). 못 적어도 2D 저장은 성공이다
     if (surface && surface->width > 0 && !srf_engine::write_ply((std::filesystem::path(path).parent_path() / "surface.ply").string(), *surface)) {
-      logger().warn("surface.ply 를 못 적었다: %s", path.c_str());
+      logger().warn("cannot write surface.ply: %s", path.c_str());
     }
     return {true, save_splats(std::filesystem::path(path).parent_path(), before)};
   } catch (const std::exception& error) {
-    logger().error("지도 저장 실패: %s", error.what());
+    logger().error("map not saved: %s", error.what());
     return {};
   }
 }

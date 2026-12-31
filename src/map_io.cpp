@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "srf_engine/math.hpp"
+#include "srf_engine/util/i18n/text.hpp"
 #include "srf_engine/util/json.hpp"
 #include "srf_engine/util/yaml.hpp"
 
@@ -35,19 +36,19 @@ double number(const Json& values, const std::string& key, double fallback) {
     return fallback;
   }
   if (!values[key].is_number()) {
-    throw MapIoError("yaml 값이 숫자가 아니다: " + key + "=" + values[key].dump());
+    throw MapIoError(srf_engine::i18n::english("srf-map.io.value_not_a_number") + (": " + key) + "=" + values[key].dump());
   }
   return values[key].as_double();
 }
 
 std::vector<double> number_list(const Json& values, const std::string& key) {
   if (!values.contains(key) || !values[key].is_array()) {
-    throw MapIoError("yaml 리스트가 아니다: " + key);
+    throw MapIoError(srf_engine::i18n::english("srf-map.io.not_a_list") + (": " + key));
   }
   std::vector<double> items;
   for (const auto& item : values[key].as_array()) {
     if (!item.is_number()) {
-      throw MapIoError("yaml 리스트 값이 숫자가 아니다: " + key);
+      throw MapIoError(srf_engine::i18n::english("srf-map.io.list_not_numbers") + (": " + key));
     }
     items.push_back(item.as_double());
   }
@@ -57,7 +58,7 @@ std::vector<double> number_list(const Json& values, const std::string& key) {
 std::string read_file(const std::filesystem::path& path) {
   std::ifstream stream(path, std::ios::binary);
   if (!stream) {
-    throw MapIoError("파일을 읽을 수 없다: " + path.string());
+    throw MapIoError(srf_engine::i18n::english("srf-map.io.cannot_read") + (": " + path.string()));
   }
   std::ostringstream buffer;
   buffer << stream.rdbuf();
@@ -78,12 +79,12 @@ Pgm parse_pgm(const std::string& data) {
       ++index;
     }
     if (index >= data.size()) {
-      throw MapIoError("PGM 헤더가 모자란다");
+      throw MapIoError(srf_engine::i18n::english("srf-map.io.header_short"));
     }
     if (data[index] == '#') {
       index = data.find('\n', index);
       if (index == std::string::npos) {
-        throw MapIoError("PGM 주석이 끝나지 않는다");
+        throw MapIoError(srf_engine::i18n::english("srf-map.io.comment_open"));
       }
       ++index;
       continue;
@@ -95,19 +96,19 @@ Pgm parse_pgm(const std::string& data) {
     tokens.push_back(data.substr(start, index - start));
   }
   if (tokens[0] != "P5" || tokens[3] != "255") {
-    throw MapIoError("8비트 P5 PGM만 읽는다");
+    throw MapIoError(srf_engine::i18n::english("srf-map.io.only_p5"));
   }
   Pgm pgm;
   try {
     pgm.width = std::stoi(tokens[1]);
     pgm.height = std::stoi(tokens[2]);
   } catch (...) {
-    throw MapIoError("PGM 크기가 숫자가 아니다");
+    throw MapIoError(srf_engine::i18n::english("srf-map.io.size_not_a_number"));
   }
   const std::size_t pixels_start = index + 1;  // 최댓값 뒤 공백 한 칸
   if (pgm.width <= 0 || pgm.height <= 0 ||
       data.size() < pixels_start + static_cast<std::size_t>(pgm.width) * static_cast<std::size_t>(pgm.height)) {
-    throw MapIoError("PGM 픽셀 수가 모자란다");
+    throw MapIoError(srf_engine::i18n::english("srf-map.io.pixels_short"));
   }
   pgm.pixels = data.substr(pixels_start, static_cast<std::size_t>(pgm.width) * static_cast<std::size_t>(pgm.height));
   return pgm;
@@ -133,20 +134,20 @@ msgs::OccupancyGrid parse_map(const std::string& yaml, const std::function<std::
     throw MapIoError(error.what());
   }
   if (!values.is_object() || !values.contains("image") || !values["image"].is_string()) {
-    throw MapIoError("yaml에 image가 없다");
+    throw MapIoError(srf_engine::i18n::english("srf-map.io.no_image"));
   }
   const std::string image = values["image"].as_string();
   const std::string mode = values.contains("mode") ? values["mode"].as_string() : "trinary";
   if (mode != "trinary") {
-    throw MapIoError("mode는 trinary만 지원한다: " + mode);
+    throw MapIoError(srf_engine::i18n::english("srf-map.io.only_trinary") + (": " + mode));
   }
   const double resolution = number(values, "resolution", 0.0);
   if (!(resolution > 0.0)) {
-    throw MapIoError("resolution이 0 이하다");
+    throw MapIoError(srf_engine::i18n::english("srf-map.io.resolution"));
   }
   const std::vector<double> origin = number_list(values, "origin");
   if (origin.size() != 3) {
-    throw MapIoError("origin은 [x, y, yaw]여야 한다");
+    throw MapIoError(srf_engine::i18n::english("srf-map.io.origin"));
   }
   const int negate = static_cast<int>(number(values, "negate", 0.0));
   const double free_thresh = number(values, "free_thresh", kFreeThresh);
@@ -197,7 +198,7 @@ std::string save_map(const msgs::OccupancyGrid& grid, const std::string& path_wi
   const auto& info = grid.info;
   if (info.width == 0 || info.height == 0 ||
       grid.data.size() != static_cast<std::size_t>(info.width) * static_cast<std::size_t>(info.height)) {
-    throw MapIoError("지도 크기와 칸 수가 맞지 않는다");
+    throw MapIoError(srf_engine::i18n::english("srf-map.io.cells_differ"));
   }
   const std::filesystem::path base(path_without_extension);
   if (!base.parent_path().empty()) {

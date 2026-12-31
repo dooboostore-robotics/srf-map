@@ -168,7 +168,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
         "map_catalog/save_map", request);
     srf_engine::Json result = srf_engine::Json::object();
     result["result"] = response.result;
-    result["message"] = response.message;
+    result["message"] = srf_viz::i18n::received(response.message);
     return result;
   });
 
@@ -298,7 +298,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
         srf_map::DeleteMapRequest{params["name"].as_string()});
     srf_engine::Json result = srf_engine::Json::object();
     result["result"] = response.result;
-    result["message"] = response.message;
+    result["message"] = srf_viz::i18n::received(response.message);
     return result;
   });
 

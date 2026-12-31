@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking** for a program that reads the texts: the answers of the map services and the errors of reading a map are in English (were Korean), as the log is. They are keys in `artifacts/lang/` now, and the viewers show them in the language of the reader (needs the srf-engine with `i18n::received`).
 - Terminal: `MapCatalogModel` and `MarkerCatalog` take the services of the viewer (needs the srf-viz with `core/services/`).
 - Web: a merge is a goal of an action, and its progress comes with it (needs the srf-viz with `add_action`). What the robot is sent is the same.
 - Web: `map/merge_cancel` does not wait for what the page sent before it, and what of that is not done yet is refused (needs the srf-viz with `add_action_cancel` and `add_query_service`).

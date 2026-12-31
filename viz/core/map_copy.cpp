@@ -16,7 +16,7 @@ namespace srf_map::viz {
 void copy_map_files(srf_engine::Context& context, const srf_engine::net::AppFilter& from, const srf_engine::net::AppFilter& to, const std::string& name, const std::string& as) {
   copy_map_files(context, [&](const std::string& file, std::vector<std::uint8_t>& data, std::string& message) {
     auto got = context.services().call<srf_map::GetMapFileRequest, srf_map::GetMapFileResponse>("map_catalog/get_map_file", {name, file}, from);
-    data = std::move(got.data), message = std::move(got.message);
+    data = std::move(got.data), message = srf_viz::i18n::received(got.message);
     return got.result;
   }, to, as);
 }
@@ -35,7 +35,7 @@ void copy_map_files(srf_engine::Context& context, const ReadMapFile& read, const
         continue;
       }
       const auto put = context.services().call<srf_map::PutMapFileRequest, srf_map::PutMapFileResponse>("map_catalog/put_map_file", {part, file, std::move(data)}, to);
-      if (!put.result) throw std::runtime_error(srf_viz::i18n::text("srf-map.map_copy.cannot_write", file.c_str(), put.message.c_str()));
+      if (!put.result) throw std::runtime_error(srf_viz::i18n::text("srf-map.map_copy.cannot_write", file.c_str(), srf_viz::i18n::received(put.message).c_str()));
       files.push(srf_engine::Json(file));
     }
     srf_engine::Json request = srf_engine::Json::object();

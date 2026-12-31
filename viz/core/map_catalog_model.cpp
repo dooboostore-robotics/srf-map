@@ -63,7 +63,7 @@ Task<Unit> MapCatalogModel::save(std::string name) {
 Task<Unit> MapCatalogModel::remove(std::string name) {
   return services_.call_service<srf_map::DeleteMapRequest, srf_map::DeleteMapResponse>(
       "map_catalog/delete_map", srf_map::DeleteMapRequest{name},
-      [](const srf_map::DeleteMapResponse& r) { return fail_if(!r.result, r.message.empty() ? std::string(srf_viz::tr("srf-map.common.not_deleted")) : r.message); });
+      [](const srf_map::DeleteMapResponse& r) { return fail_if(!r.result, r.message.empty() ? std::string(srf_viz::tr("srf-map.common.not_deleted")) : srf_viz::i18n::received(r.message)); });
 }
 
 }  // namespace srf_map::viz

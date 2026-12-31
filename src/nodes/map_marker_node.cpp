@@ -34,22 +34,22 @@ std::string scalar_text(const Json& value) {
     return out.str();
   }
   if (value.is_null()) return {};
-  throw std::runtime_error("문자열·숫자가 와야 한다: " + value.dump());
+  throw std::runtime_error("a text or a number is needed: " + value.dump());
 }
 
 std::vector<double> numbers(const Json& value, std::size_t min_size) {
-  if (!value.is_array()) throw std::runtime_error("[숫자, ...] 가 와야 한다: " + value.dump());
+  if (!value.is_array()) throw std::runtime_error("[number, ...] is needed: " + value.dump());
   std::vector<double> out;
   for (const auto& item : value.as_array()) {
-    if (!item.is_number()) throw std::runtime_error("숫자가 와야 한다: " + item.dump());
+    if (!item.is_number()) throw std::runtime_error("a number is needed: " + item.dump());
     out.push_back(item.as_double());
   }
-  if (out.size() < min_size) throw std::runtime_error("숫자가 " + std::to_string(min_size) + "개 이상이어야 한다: " + value.dump());
+  if (out.size() < min_size) throw std::runtime_error("at least " + std::to_string(min_size) + " numbers are needed: " + value.dump());
   return out;
 }
 
 std::vector<msgs::KeyValue> properties_from(const Json& value) {
-  if (!value.is_object()) throw std::runtime_error("properties 는 {키: 값, ...} 이다: " + value.dump());
+  if (!value.is_object()) throw std::runtime_error("properties is {key: value, ...}: " + value.dump());
   std::vector<msgs::KeyValue> out;
   for (const auto& [key, item] : value.as_object()) out.push_back({key, scalar_text(item)});
   return out;
@@ -223,7 +223,7 @@ std::optional<double> speed_limit_at(const msgs::MapMarkers& markers, double x, 
 
 std::string markers_to_yaml(const msgs::MapMarkers& markers) {
   std::ostringstream out;
-  out << "# srf map markers (map_marker). 단위: m, rad. 자세 = position + orientation[x,y,z,w]\n";
+  out << "# srf map markers (map_marker). Units: m, rad. A pose = position + orientation[x,y,z,w]\n";
   out << "markers:\n";
   for (const auto& m : markers.markers) {
     if (!m.persistent) continue;
@@ -271,10 +271,10 @@ msgs::MapMarkers markers_from_yaml(const std::string& text) {
   const Json doc = srf_engine::yaml::parse(text);  // 문법 오류는 srf_engine::yaml::Error (줄 번호)
   msgs::MapMarkers result;
   if (doc.is_null()) return result;
-  if (!doc.is_object()) throw std::runtime_error("markers.yaml: 최상위는 markers / zones 맵이다");
+  if (!doc.is_object()) throw std::runtime_error("markers.yaml: the top is a map of markers / zones");
   for (const auto& [key, value] : doc.as_object()) {
-    if (key != "markers" && key != "zones") throw std::runtime_error("markers.yaml: 알 수 없는 최상위 키: " + key);
-    if (!value.is_null() && !value.is_array()) throw std::runtime_error("markers.yaml: " + key + " 는 목록(- ...)이다");
+    if (key != "markers" && key != "zones") throw std::runtime_error("markers.yaml: unknown key at the top: " + key);
+    if (!value.is_null() && !value.is_array()) throw std::runtime_error("markers.yaml: " + key + " is a list (- ...)");
   }
   const auto items = [&](const char* section) {
     static const Json::Array kEmpty;
@@ -284,7 +284,7 @@ msgs::MapMarkers markers_from_yaml(const std::string& text) {
   for (const auto& item : items("markers")) {
     ++index;
     try {
-      if (!item.is_object()) throw std::runtime_error("항목은 - name: ... 맵이다");
+      if (!item.is_object()) throw std::runtime_error("an item is a map, - name: ...");
       msgs::MapMarker marker;
       marker.pose.orientation.w = 1.0;
       for (const auto& [key, value] : item.as_object()) {
@@ -299,24 +299,24 @@ msgs::MapMarkers markers_from_yaml(const std::string& text) {
           const auto v = numbers(value, 4);
           marker.pose.orientation = {v[0], v[1], v[2], v[3]};
         } else if (key == "yaw") {
-          if (!value.is_number()) throw std::runtime_error("yaw 는 숫자다");
+          if (!value.is_number()) throw std::runtime_error("yaw is a number");
           marker.pose.orientation = srf_engine::math::from_yaw(value.as_double());
         } else if (key == "scale") {
           const auto v = numbers(value, 2);
           marker.scale = {v[0], v[1], v.size() > 2 ? v[2] : 0.0};
         } else if (key == "properties") marker.properties = properties_from(value);
-        else throw std::runtime_error("마커에 모르는 키: " + key);
+        else throw std::runtime_error("unknown key in a marker: " + key);
       }
       result.markers.push_back(std::move(marker));
     } catch (const std::exception& error) {
-      throw std::runtime_error("markers.yaml markers " + std::to_string(index) + "번째 항목: " + error.what());
+      throw std::runtime_error("markers.yaml, item " + std::to_string(index) + " of markers: " + error.what());
     }
   }
   index = 0;
   for (const auto& item : items("zones")) {
     ++index;
     try {
-      if (!item.is_object()) throw std::runtime_error("항목은 - name: ... 맵이다");
+      if (!item.is_object()) throw std::runtime_error("an item is a map, - name: ...");
       msgs::MapZone zone;
       zone.pose.orientation.w = 1.0;
       for (const auto& [key, value] : item.as_object()) {
@@ -325,7 +325,7 @@ msgs::MapMarkers markers_from_yaml(const std::string& text) {
         else if (key == "frame_id") zone.frame_id = scalar_text(value);
         else if (key == "owner") zone.owner = scalar_text(value);
         else if (key == "polygon") {
-          if (!value.is_array()) throw std::runtime_error("polygon 은 [[x, y], ...] 이다");
+          if (!value.is_array()) throw std::runtime_error("polygon is [[x, y], ...]");
           for (const auto& point : value.as_array()) {
             const auto v = numbers(point, 2);
             zone.polygon.push_back({v[0], v[1], 0.0});
@@ -337,7 +337,7 @@ msgs::MapMarkers markers_from_yaml(const std::string& text) {
         } else if (key == "shape") {
           zone.shape = scalar_text(value);
           if (zone.shape != "polygon" && zone.shape != "box" && zone.shape != "sphere" && zone.shape != "path") {
-            throw std::runtime_error("shape은 polygon | box | sphere | path: " + zone.shape);
+            throw std::runtime_error("shape is polygon | box | sphere | path: " + zone.shape);
           }
         } else if (key == "position") {
           const auto v = numbers(value, 2);
@@ -346,17 +346,17 @@ msgs::MapMarkers markers_from_yaml(const std::string& text) {
           const auto v = numbers(value, 4);
           zone.pose.orientation = {v[0], v[1], v[2], v[3]};
         } else if (key == "yaw") {
-          if (!value.is_number()) throw std::runtime_error("yaw 는 숫자다");
+          if (!value.is_number()) throw std::runtime_error("yaw is a number");
           zone.pose.orientation = srf_engine::math::from_yaw(value.as_double());
         } else if (key == "size") {
           const auto v = numbers(value, 1);
           zone.size = {v[0], v.size() > 1 ? v[1] : 0.0, v.size() > 2 ? v[2] : 0.0};
         } else if (key == "properties") zone.properties = properties_from(value);
-        else throw std::runtime_error("구역에 모르는 키: " + key);
+        else throw std::runtime_error("unknown key in a zone: " + key);
       }
       result.zones.push_back(std::move(zone));
     } catch (const std::exception& error) {
-      throw std::runtime_error("markers.yaml zones " + std::to_string(index) + "번째 항목: " + error.what());
+      throw std::runtime_error("markers.yaml, item " + std::to_string(index) + " of zones: " + error.what());
     }
   }
   return result;
@@ -364,7 +364,7 @@ msgs::MapMarkers markers_from_yaml(const std::string& text) {
 
 msgs::MapMarkers load_markers(const std::string& path) {
   std::ifstream file(path);
-  if (!file) throw std::runtime_error("열 수 없다: " + path);
+  if (!file) throw std::runtime_error("cannot open: " + path);
   std::stringstream text;
   text << file.rdbuf();
   return markers_from_yaml(text.str());
@@ -384,12 +384,12 @@ MapMarkerNode::MapMarkerNode(Context& context, std::string name, std::map<std::s
       topic_name_(declare_parameter<std::string>("topic_name", std::string("map_markers"))),
       frame_id_(declare_parameter<std::string>("frame_id", std::string("map"))),
       autosave_(declare_parameter<bool>("autosave", true)) {
-  switch_topic(topic_name_.value(), {.parameter = "enable_map_markers", .warning = "그 뒤에 바꾼 금지 · 감속 구역이 주행에 가지 않는다 (전의 구역은 그대로 지켜진다)"});
+  switch_topic(topic_name_.value(), {.parameter = "enable_map_markers", .warning = "keep-out and slow zones changed from then on do not reach the navigation (the ones before are still kept)"});
   if (!file_.value().empty()) {
     current_file_ = file_.value();
     if (std::filesystem::exists(current_file_)) {
       markers_ = load_markers(current_file_);
-      logger().info("마커 %zu개 · 구역 %zu개 (%s)", markers_.markers.size(), markers_.zones.size(), current_file_.c_str());
+      logger().info("markers: %zu, zones: %zu (%s)", markers_.markers.size(), markers_.zones.size(), current_file_.c_str());
     }
   }
   const std::string base = this->name();
@@ -439,10 +439,10 @@ MapMarkerNode::MapMarkerNode(Context& context, std::string name, std::map<std::s
         current_file_ = request.data;
       }
       publish();
-      logger().info("마커 불러옴: %s", request.data.c_str());
+      logger().info("markers loaded: %s", request.data.c_str());
       return msgs::Bool{true};
     } catch (const std::exception& error) {
-      logger().error("마커 불러오기 실패: %s", error.what());
+      logger().error("markers not loaded: %s", error.what());
       return msgs::Bool{false};
     }
   });
@@ -455,7 +455,7 @@ MapMarkerNode::MapMarkerNode(Context& context, std::string name, std::map<std::s
       copy = markers_;
     }
     if (path.empty()) {
-      logger().warn("마커 저장: 파일이 없다 (지도를 먼저 불러오거나 경로를 준다)");
+      logger().warn("markers not saved: no file (load a map first or give a path)");
       return msgs::Bool{false};
     }
     try {
@@ -464,7 +464,7 @@ MapMarkerNode::MapMarkerNode(Context& context, std::string name, std::map<std::s
       current_file_ = path;
       return msgs::Bool{true};
     } catch (const std::exception& error) {
-      logger().error("마커 저장 실패: %s", error.what());
+      logger().error("markers not saved: %s", error.what());
       return msgs::Bool{false};
     }
   });
@@ -529,7 +529,7 @@ void MapMarkerNode::autosave() {
   try {
     save_markers(copy, path);
   } catch (const std::exception& error) {
-    logger().error("마커 자동 저장 실패: %s", error.what());
+    logger().error("markers not saved by themselves: %s", error.what());
   }
 }
 

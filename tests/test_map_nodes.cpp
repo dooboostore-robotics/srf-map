@@ -741,9 +741,9 @@ SRF_TEST(map_saver_asks_for_the_splats) {
     add_faces();  // 앞 지도의 면: 이것을 보고 부르면 안 된다
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     const auto first = saver.save(request);
-    CHECK(first.result && first.message.find("뒤에서") != std::string::npos);
+    CHECK(first.result && first.message.find("in the background") != std::string::npos);
     std::this_thread::sleep_for(std::chrono::milliseconds(700));
-    CHECK(calls == 0 && told(1, "적는 중"));
+    CHECK(calls == 0 && told(1, "being written"));
     add_faces();
     CHECK(becomes(5) && faces && told(0, "saved"));
     // 기다리는 사이 같은 이름으로 다시 저장하면 앞의 것은 부르지 않는다. 앞 지도의 스플랫은 치운다

@@ -168,7 +168,7 @@ void MapsPlugin::initialize(VizHost& host) {
       srf_map::SaveMapRequest request;
       request.map_url = name;
       const auto response = node->call_service<srf_map::SaveMapRequest, srf_map::SaveMapResponse>("map_catalog/save_map", request);
-      return response.result ? QObject::tr("srf-map.maps.saved").arg(QString::fromStdString(name + (response.message.empty() ? "" : " — " + response.message)))
+      return response.result ? QObject::tr("srf-map.maps.saved").arg(QString::fromStdString(name + (response.message.empty() ? "" : " — " + srf_viz::i18n::received(response.message))))
                              : QObject::tr("srf-map.common.not_saved").arg(QString::fromStdString(name));
     });
   });
@@ -204,7 +204,7 @@ void MapsPlugin::initialize(VizHost& host) {
     call_in_background(remove, status_label_, [node = &host_->model().node(), name] {
       const auto response = node->call_service<srf_map::DeleteMapRequest, srf_map::DeleteMapResponse>(
           "map_catalog/delete_map", srf_map::DeleteMapRequest{name.toStdString()});
-      return response.result ? QObject::tr("srf-map.common.deleted").arg(name) : QObject::tr("srf-map.common.not_deleted_2").arg(QString::fromStdString(response.message));
+      return response.result ? QObject::tr("srf-map.common.deleted").arg(name) : QObject::tr("srf-map.common.not_deleted_2").arg(QString::fromStdString(srf_viz::i18n::received(response.message)));
     });
   });
   status_label_ = new QLabel("", panel);
@@ -378,7 +378,7 @@ void MapsPlugin::refresh() {
   merge_button_->setToolTip(can_merge ? QString() : QObject::tr("srf-map.merge.no_node"));
 
   loaded_label_->setText(QObject::tr("srf-map.maps.loaded_map").arg(name.empty() ? QObject::tr("srf-map.maps.none") : QString::fromStdString(name + map_id_text(maps, name, true))));
-  QString status = QString::fromStdString(map_status_text().empty() ? "-" : map_status_text());
+  QString status = QString::fromStdString(map_status_text().empty() ? "-" : srf_viz::i18n::received(map_status_text()));
   if (const auto map_status = host_->model().map_status()) {
     const std::string text = map_status->data;
     if (text != last_map_status_) {

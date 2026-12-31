@@ -65,7 +65,7 @@ SlamConfigReader::SlamConfigReader(srf_engine::Context& context) : context_(cont
   }, srf_engine::QoS{50});
 }
 
-SlamConfigReader::~SlamConfigReader() { diagnostics_.cancel(); }
+SlamConfigReader::~SlamConfigReader() { diagnostics_.cancel_and_wait(); }  // no node waits for it, and its callback uses this
 
 SlamConfig SlamConfigReader::read(const std::string& app, bool fresh) {
   const auto wanted = app.empty() ? srf_engine::net::AppFilter{} : srf_engine::net::parse_app(app);

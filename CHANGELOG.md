@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Web, Qt, terminal: closing the reader of the SLAM settings waits for its callback that runs (`cancel_and_wait()` of srf-engine). It could use the reader that was gone already.
 - Web, Qt, terminal: saving a map under a name that is there asks before it is written over. Spaces around the name are taken off first, and a name with a `/` is refused (`map_catalog` reads `one/map` as `one`).
 - Web, Qt: saving and deleting a map are sent once. They were sent up to three times, also when the answer was only late: a map that was loaded in between could be saved under the first name, and a map that was deleted was reported as not deleted. Without an answer the panel now says "no answer".
 - Qt, terminal: when another App becomes the reference ★ while the question is open, nothing is saved or deleted there.

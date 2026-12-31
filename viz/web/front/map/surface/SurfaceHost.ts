@@ -7,11 +7,11 @@ export type ParameterReply = { results?: SrfViz.ParameterResult[] };
 /** 토픽 이름: 점 · 면 · 스플랫 노드 (C++ 의 Map3dTopics) */
 export type SurfaceOptions = { points?: string; mesh?: string; splats?: string };
 export type SurfaceHost = {
-  onTopic(name: 'diagnostics', callback: (message: SrfViz.Messages[10], origin?: string) => void, options: SrfViz.TopicOptions): () => void;
+  subscribe(name: 'diagnostics', callback: (message: SrfViz.Messages[10], origin?: string) => void, options: SrfViz.TopicOptions): () => void;
   latest(name: 'map_name' | 'map_list'): SrfViz.Messages[2] | undefined;
   latest(name: string): SrfViz.Messages[21] | undefined;
-  rpc(method: 'map/get_mesh', params: { topic: string }, timeoutMs: number, app?: string): Promise<SrfViz.Messages[24]>;
-  rpc(method: 'params/set', params: { node: string; parameters: Record<string, unknown> }, timeoutMs: number, app?: string): Promise<ParameterReply>;
+  callService(name: 'map/get_mesh', request: { topic: string }, options: { timeoutMs: number; app?: string }): Promise<SrfViz.Messages[24]>;
+  callService(name: 'params/set', request: { node: string; parameters: Record<string, unknown> }, options: { timeoutMs: number; app?: string }): Promise<ParameterReply>;
 } & Parameters<Picker['start']>[0];
 /** 0 = 지금 쌓는 것, 1 = 불러온 지도 */
 export type Part = 0 | 1;

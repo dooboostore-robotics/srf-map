@@ -15,9 +15,9 @@ const PAGE = async () => {
   document.body.append(body);
   const references = told();
   const hostOf = () => ({  // 플러그인마다 다른 것, 창은 하나
-    window, references, targetChanges: told(), onTopic: (name, callback) => { (topics[name] ??= []).push(callback); }, addMapTool: (tool) => tools2.push(tool), add3dTool: (tool) => tools3.push(tool), addOverlay() {},
-    rpc: async (method, params, timeoutMs, app = star) => { sent.push([method, app]); return answer[method]?.() ?? {}; }, rpcTargets: async () => [],
-    sendBinary: (topic) => sent.push([topic, star]), Writer: class { f64() {} str() {} result() { return []; } },
+    window, references, targetChanges: told(), subscribe: (name, callback) => { (topics[name] ??= []).push(callback); }, addMapTool: (tool) => tools2.push(tool), add3dTool: (tool) => tools3.push(tool), addOverlay() {},
+    callService: async (method, params, { app = star } = {}) => { sent.push([method, app]); return answer[method]?.() ?? {}; }, callServiceToTargets: async () => [],
+    publish: (topic) => sent.push([topic, star]), Writer: class { f64() {} str() {} result() { return []; } },
     reference: () => star, targets: () => [star], apps: () => [{ origin: 'A' }, { origin: 'B' }], appLabel: (origin) => origin, noteReferenceOnly() {}, toast() {}, fitMap() {},
     sendGoal: async (action, goal, { app }) => { sent.push([action, app]); return { accepted: true, result: new Promise(() => {}) }; }, cancelGoal: async (action, params, { app }) => { sent.push([action, app]); },
   });

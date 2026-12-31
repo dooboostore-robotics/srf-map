@@ -23,7 +23,7 @@ export class SaveFilling {
 
   /** 돌려주는 것: 못 바꾼 로봇과 까닭 */
   private async set(parameter: string, value: string) {
-    const { host, node } = this, replies = await host.rpcTargets<{ results?: SrfViz.ParameterResult[] }>('params/set', { node, parameters: { [parameter]: value } });
+    const { host, node } = this, replies = await host.callServiceToTargets<{ results?: SrfViz.ParameterResult[] }>('params/set', { node, parameters: { [parameter]: value } });
     const failed = replies.filter(({ value: answer }) => !answer?.results?.[0]?.successful);
     return failed.length ? t((tr) => failed.map(({ origin, value: answer, error }) => `${host.appLabel(origin) || tr('srf-map.maps.robot_2')}: ${error?.message || answer?.results?.[0]?.reason || tr('srf-map.common.no_answer')}`).join(' · ')) : '';
   }

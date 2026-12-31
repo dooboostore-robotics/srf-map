@@ -2,7 +2,7 @@ import { t } from 'srf-viz/i18n';
 import { button } from 'srf-viz/util';
 
 type Point = { x: number; y: number };
-export type InitialPoseHost = { onTopic(name: 'slam_status', callback: (message: SrfViz.Messages[2]) => void): () => void } & SrfViz.Host;
+export type InitialPoseHost = { subscribe(name: 'slam_status', callback: (message: SrfViz.Messages[2]) => void): () => void } & SrfViz.Host;
 
 const COLOR = '#ff5fa2';
 
@@ -31,7 +31,7 @@ export class InitialPose {
       move: (pointer) => { const at = pointer.onPlane(0); if (at) this.drag(at); },
     });
     host.addOverlay({ order: 51, order3d: 51, draw2d: (context, info) => this.draw2d(context, info), draw3d: (context, info) => this.draw3d(context, info) });
-    host.onTopic('slam_status', (message) => { this.slamMode = String(message.data || 'idle'); if (this.slamMode === 'idle') this.arm(false); });
+    host.subscribe('slam_status', (message) => { this.slamMode = String(message.data || 'idle'); if (this.slamMode === 'idle') this.arm(false); });
     host.references.subscribe(() => { this.slamMode = 'idle'; this.arm(false); });
   }
 
@@ -77,7 +77,7 @@ export class InitialPose {
     writer.f64(0); writer.f64(0); writer.f64(Math.sin(yaw / 2)); writer.f64(Math.cos(yaw / 2));
     for (let index = 0; index < 36; ++index) writer.f64(index === 0 || index === 7 ? 0.25 : index === 35 ? 0.0685 : 0.0);
     host.noteReferenceOnly('initialpose');
-    host.sendBinary('initialpose', 13, writer.result());
+    host.publish('initialpose', 13, writer.result());
   }
 
   private draw2d(context: CanvasRenderingContext2D, info: SrfViz.View2d) {

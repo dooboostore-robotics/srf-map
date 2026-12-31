@@ -10,7 +10,7 @@ export class MarkerData {
 
   /** changed: 보는 로봇의 것이 바뀌었다 */
   constructor(private readonly host: MarkersHost, private readonly changed: (found: Found) => void) {
-    host.onTopic('map_markers', (message, origin) => {
+    host.subscribe('map_markers', (message, origin) => {
       if (!message) return;
       this.byOrigin.set(origin || '', { markers: message.markers || [], zones: message.zones || [] });
       this.follow();

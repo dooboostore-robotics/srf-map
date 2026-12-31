@@ -30,7 +30,7 @@ export class SlamConfigReader {
   async read(fresh = false) {
     if (!this.known) return;
     const { host } = this, mine = ++this.turn;
-    const config = await host.rpc('slam/config', { app: host.reference(), fresh }).catch((error) => {
+    const config = await host.callService('slam/config', { app: host.reference(), fresh }).catch((error) => {
       if (/unknown method/.test(error?.message ?? error)) this.known = false;  // 옛 게이트웨이: 새로고침 전까지 다시 묻지 않는다
       return null;
     });

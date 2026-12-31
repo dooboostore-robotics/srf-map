@@ -7,8 +7,8 @@ import defineMarkersPanel, { type Done, type MarkersPanel } from './MarkersPanel
 import { ZoneOverlay } from './ZoneOverlay.ts';
 
 export type MarkersHost = {
-  onTopic(name: 'map_markers', callback: (message: SrfViz.Messages[19] | null, origin?: string) => void, options: SrfViz.TopicOptions): () => void;
-  rpc(method: 'markers/save' | 'markers/upsert' | 'markers/remove', params: object): Promise<Done>;
+  subscribe(name: 'map_markers', callback: (message: SrfViz.Messages[19] | null, origin?: string) => void, options: SrfViz.TopicOptions): () => void;
+  callService(name: 'markers/save' | 'markers/upsert' | 'markers/remove', request: object): Promise<Done>;
   /** 2D 화면을 누른 곳을 받는다 (null = 그만) */
   captureMapClick(callback: ((world: Point) => void) | null): void;
 } & SrfViz.Host;
@@ -28,9 +28,9 @@ export class MarkersPlugin implements SrfViz.PluginDefinition {
     panel.off = new Set(router.getSearchParams().getAll('markersoff'));  // 지도에 그리지 않을 것은 주소에 남는다
     panel.keepOff = () => router.replaceUpsertSearchParam({ markersoff: [...panel.off] });
     panel.capture = (on) => host.captureMapClick(on ? (world) => panel.press(world) : null);
-    panel.upsert = (items) => host.rpc('markers/upsert', items);
-    panel.erase = (name) => host.rpc('markers/remove', { names: [name] });
-    panel.save = () => host.rpc('markers/save', {});
+    panel.upsert = (items) => host.callService('markers/upsert', items);
+    panel.erase = (name) => host.callService('markers/remove', { names: [name] });
+    panel.save = () => host.callService('markers/save', {});
     const data = new MarkerData(host, (found) => panel.show(found));
     this.menu = { title: t('srf-map.common.map_markers_zones'), factory: panel };
     this.overlays = [new ZoneOverlay(data, panel), new MarkerOverlay(data, panel), new DraftOverlay(panel)];

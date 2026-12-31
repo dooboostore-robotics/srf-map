@@ -21,7 +21,7 @@ export class MapCommands {
     host.noteReferenceOnly(what);
     panel.showStatus(going, 'warn');
     try {
-      const response = await host.rpc(method, { name });
+      const response = await host.callService(method, { name });
       if (!response.result) panel.showStatus(failed, 'bad');
       else if (method === 'map/save' && response.message) panel.showStatus(t('srf-map.maps.saved_3', name, response.message), 'warn');
     } catch (error) {  // 했는지 모른다
@@ -29,9 +29,9 @@ export class MapCommands {
     }
   }
 
-  /** 대상 모두에게 같은 rpc — 실패한 로봇만 모아 던진다 */
+  /** 대상 모두에게 같은 서비스 — 실패한 로봇만 모아 던진다 */
   private async toTargets(method: string, params: object, ok: (value: { result?: number }) => boolean) {
-    const { host } = this, replies = await host.rpcTargets<{ result?: number }>(method, params), failed = replies.filter((reply) => reply.error || !ok(reply.value!));
+    const { host } = this, replies = await host.callServiceToTargets<{ result?: number }>(method, params), failed = replies.filter((reply) => reply.error || !ok(reply.value!));
     if (failed.length) throw new Error(failed.map((reply) => `${host.appLabel(reply.origin) || tr('srf-map.maps.robot_2')}: ${reply.error?.message || JSON.stringify(reply.value)}`).join(' · '));
   }
 }

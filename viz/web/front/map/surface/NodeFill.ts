@@ -63,7 +63,7 @@ export class NodeFill {
     const send = fill.read(text(reply?.fill_holes), text(reply?.fill_holes_initial));
     this.show();
     if (!send) return;
-    const failed = await host.rpc('params/set', this.change(send), 10000, origin || undefined).then((value) => this.failures([{ origin, value }]), (error: Error) => this.failures([{ origin, error }]));
+    const failed = await host.callService('params/set', this.change(send), { timeoutMs: 10000, app: origin || undefined }).then((value) => this.failures([{ origin, value }]), (error: Error) => this.failures([{ origin, error }]));
     if (mine !== this.turn) return;
     this.error = failed;
     this.read();
@@ -74,7 +74,7 @@ export class NodeFill {
     fill.picked = want;
     this.error = '';
     control.busy(true);
-    const replies = await this.host.rpcTargets<ParameterReply>('params/set', this.change(want));
+    const replies = await this.host.callServiceToTargets<ParameterReply>('params/set', this.change(want));
     control.busy(false);
     if (mine !== this.turn) return;  // 그 사이 로봇이 바뀌었다
     this.error = this.failures(replies);

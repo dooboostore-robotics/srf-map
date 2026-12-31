@@ -19,7 +19,7 @@ export class NodeStatus {
   private readonly told = new Map<string, { message: string; level: number; at: number }>();  // 로봇 꼬리표 → 마지막 진단
 
   constructor(private readonly host: SurfaceHost, private readonly options: NodeStatusOptions) {
-    host.onTopic('diagnostics', (message, origin = '') => {
+    host.subscribe('diagnostics', (message, origin = '') => {
       const status = message.status.find((one) => one.name === options.node() + ': ' + options.what);
       if (status) { this.told.set(origin, { message: status.message, level: status.level, at: performance.now() }); this.show(); }
     }, { allOrigins: true });

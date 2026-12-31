@@ -18,7 +18,7 @@
 
 namespace srf_map::viz {
 
-// 대상 모두에게 차례로 (SLAM 시작/정지 · 지도 load/unload — 웹 rpcTargets 와 같다). 글은 "이름: 결과" 를 줄마다
+// 대상 모두에게 차례로 (SLAM 시작/정지 · 지도 load/unload — 웹 callServiceToTargets 와 같다). 글은 "이름: 결과" 를 줄마다
 template <class Work>
 void call_for_targets(srf_viz::qt::VizModel& model, QPushButton* button, QLabel* status, Work work) {
   button->setEnabled(false);

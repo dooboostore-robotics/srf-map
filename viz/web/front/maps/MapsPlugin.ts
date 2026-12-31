@@ -51,19 +51,19 @@ export class MapsPlugin implements SrfViz.PluginDefinition {
   /** 가려져 있어도 듣는다: 지도를 불러오면 2D 화면을 맞춘다 */
   private listen() {
     const { host, panel, maps } = this;
-    host.onTopic('map_name', ({ data }, origin) => { this.loadedOf.set(origin, String(data || '')); this.showTargets(); }, { allOrigins: true });
+    host.subscribe('map_name', ({ data }, origin) => { this.loadedOf.set(origin, String(data || '')); this.showTargets(); }, { allOrigins: true });
     host.targetChanges.subscribe(() => this.showTargets());
-    host.onTopic('map_name', ({ data }) => {
+    host.subscribe('map_name', ({ data }) => {
       this.loaded = String(data || '');
       this.showLoaded();
       panel.choose(this.loaded);
     });
-    host.onTopic('map_status', ({ data }) => {
+    host.subscribe('map_status', ({ data }) => {
       const text = data || '-';
       panel.showStatus(text);
       if (text.startsWith('loaded ')) host.fitMap();  // 지도 전체가 바로 보이게
     });
-    host.onTopic('map_list', ({ data }, origin) => {  // 모든 로봇의 목록 (한 대면 그 로봇 것)
+    host.subscribe('map_list', ({ data }, origin) => {  // 모든 로봇의 목록 (한 대면 그 로봇 것)
       if (!maps.take(String(data || ''), origin)) return;
       this.showList();
       if (this.loaded) this.showLoaded();
@@ -105,6 +105,6 @@ export class MapsPlugin implements SrfViz.PluginDefinition {
   /** 합치는 노드가 있나 */
   private askMerge() {
     const { host, panel } = this;
-    host.rpc('map/can_merge', {}).then(({ ok }) => panel.showMerge(ok, ok ? '' : t('srf-map.merge.no_node')), () => panel.showMerge(false));
+    host.callService('map/can_merge', {}).then(({ ok }) => panel.showMerge(ok, ok ? '' : t('srf-map.merge.no_node')), () => panel.showMerge(false));
   }
 }

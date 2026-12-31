@@ -21,7 +21,7 @@ export class MapImport {
     this.open<MapCopy>(defineMapCopy, { maps, others, copy: async (from, name, as, use) => {
       const app = host.reference();
       host.noteReferenceOnly(t('srf-map.maps.copy_the_map'));
-      const copied = await host.rpc('map/copy', { from, name, as }, LONG, app);
+      const copied = await host.callService('map/copy', { from, name, as }, { timeoutMs: LONG, app });
       if (!copied.ok) throw new Error(copied.message || '');
       await this.arrived(as, use, app);
       host.toast(t((tr) => `${maps.label(from)} · ${name} → "${as}": ${use ? tr('srf-map.maps.copied_and_loaded') : tr('srf-map.maps.copied_press_load_to_use')}`), 4000, true);
@@ -37,7 +37,7 @@ export class MapImport {
       host.noteReferenceOnly(t('srf-map.maps.add_map_files'));
       await this.sendPieces(id, files, app, tell);
       tell(t('srf-map.maps.writing_to_the_robot'));
-      const written = await host.rpc('map/upload_end', { id, as }, LONG, app);
+      const written = await host.callService('map/upload_end', { id, as }, { timeoutMs: LONG, app });
       if (!written.ok) throw new Error(written.message || '');
       await this.arrived(as, use, app);
       host.toast(t(use ? 'srf-map.maps.added_and_loaded' : 'srf-map.maps.added_press_load_to_use', as), 4000, true);
@@ -51,7 +51,7 @@ export class MapImport {
         const bytes = new Uint8Array(await file.slice(from, from + PIECE).arrayBuffer());
         let text = '';
         for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
-        await this.host.rpc('map/upload', { id, file: file.name, data: btoa(text) }, 60000, app);
+        await this.host.callService('map/upload', { id, file: file.name, data: btoa(text) }, { timeoutMs: 60000, app });
         sent += bytes.length;
         tell(t('srf-map.maps.uploading', Math.round((100 * sent) / total)));
       }
@@ -97,7 +97,7 @@ export class MapImport {
   private async arrived(as: string, use: boolean, app: string) {
     this.choose(as, app);
     if (!use) return;
-    const response = await this.host.rpc('map/load', { name: as }, undefined, app);
+    const response = await this.host.callService('map/load', { name: as }, { app });
     if (response.result !== 0) throw new Error(tr('srf-map.maps.not_loaded_3', response.result));
   }
 }

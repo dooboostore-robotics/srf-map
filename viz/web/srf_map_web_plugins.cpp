@@ -41,7 +41,7 @@ void MapWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_topic({srf_engine::MAP_SURFACE_LOADED_TOPIC_NAME, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // 재구성 노드가 없으면 불러온 3D 지도는 여기로만 온다
   host.add_topic({"map_list", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED, true});  // 불러온 지도에 면 · 스플랫이 있는지
   host.add_topic({"map_name", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED, true});
-  host.rpc().add_message("map/get_mesh", [&context = host.context()](const srf_engine::Json& params) {  // 이 브라우저만 받는다
+  host.rpc().add_message_service("map/get_mesh", [&context = host.context()](const srf_engine::Json& params) {  // 이 브라우저만 받는다
     const std::string topic = params["topic"].as_string();
     const auto mesh = context.services().call<srf_engine::msgs::Empty, srf_engine::msgs::srf_msgs::Mesh>(mesh_service(topic), {});
     srf_engine::net::RpcWriter writer;
@@ -57,7 +57,7 @@ void MarkersWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_topic({"map_markers", srf_engine::net::Kind::MapMarkers, srf_engine::QOS_LATCHED});
   srf_engine::Context& context = host.context();
   // 지도 마커·구역 (map_marker 노드). JSON 모양은 map_markers 토픽과 같다.
-  host.rpc().add("markers/upsert", [&context](const srf_engine::Json& params, const srf_viz::web::WebRpc::Notify&) {
+  host.rpc().add_service("markers/upsert", [&context](const srf_engine::Json& params) {
     const auto pose_of = [](const srf_engine::Json& j) {
       srf_engine::msgs::Pose pose;
       pose.position = {j["position"]["x"].as_double(), j["position"]["y"].as_double(), j["position"]["z"].as_double()};
@@ -122,7 +122,7 @@ void MarkersWebPlugin::configure(srf_viz::web::VizWebHost& host) {
     return result;
   });
 
-  host.rpc().add("markers/remove", [&context](const srf_engine::Json& params, const srf_viz::web::WebRpc::Notify&) {
+  host.rpc().add_service("markers/remove", [&context](const srf_engine::Json& params) {
     std::string names;
     for (const auto& name : params["names"].as_array()) {
       names += name.as_string() + ",";
@@ -133,7 +133,7 @@ void MarkersWebPlugin::configure(srf_viz::web::VizWebHost& host) {
     return result;
   });
 
-  host.rpc().add("markers/save", [&context](const srf_engine::Json&, const srf_viz::web::WebRpc::Notify&) {
+  host.rpc().add_service("markers/save", [&context](const srf_engine::Json&) {
     // 빈 경로 = 지금 지도의 markers.yaml (map_catalog가 불러온 지도). 경로는 브라우저에게서 받지 않는다: 로봇의 아무 파일이나 덮어쓰게 된다
     const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::Bool>(
         "map_marker/save", srf_engine::msgs::String{});
@@ -150,7 +150,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
   for (const char* topic : {"map_list", "map_name", "map_status"}) host.add_topic({topic, Kind::String, srf_engine::QOS_LATCHED});
   WebRpc& rpc = host.rpc();
   srf_engine::Context& context = host.context();
-  rpc.add("map/load", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_service("map/load", [&context](const srf_engine::Json& params) {
     const std::string name = params["name"].as_string();
     const auto response = context.services().call<srf_map::LoadMapRequest,
                                                   srf_map::LoadMapResponse>(
@@ -160,7 +160,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
     return result;
   });
 
-  rpc.add("map/save", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_service("map/save", [&context](const srf_engine::Json& params) {
     srf_map::SaveMapRequest request;
     request.map_url = params["name"].as_string();
     const auto response = context.services().call<srf_map::SaveMapRequest,
@@ -175,7 +175,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
   // 지도 편집기: map.pgm 을 base64 로 주고받는다 (파일은 로봇 쪽 map_catalog 가 가진다)
   for (const char* method : {"map/image", "map/image_put"}) {
     const std::string service = std::string("map_catalog/") + (std::string(method) == "map/image" ? "get_map_image" : "put_map_image");
-    rpc.add(method, [&context, service](const srf_engine::Json& params, const WebRpc::Notify&) -> srf_engine::Json {
+    rpc.add_service(method, [&context, service](const srf_engine::Json& params) -> srf_engine::Json {
       try {
         const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::String>(service, srf_engine::msgs::String{params.dump()});
         return srf_engine::Json::parse(response.data).value_or(srf_engine::Json::object());
@@ -189,7 +189,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
   }
 
   // 다른 로봇의 지도를 보는 로봇 (이 요청의 app) 으로 복사한다: {from: "이름#id" 꼬리표, name, as}. 큰 지도는 오래 걸려 다른 명령을 막지 않게 따로 돈다
-  rpc.add("map/copy", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_service("map/copy", [&context](const srf_engine::Json& params) {
     srf_engine::Json result = srf_engine::Json::object();
     try {
       const std::string as = params["as"].as_string();
@@ -214,7 +214,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
     std::map<std::string, Upload> all;
   };
   const auto uploads = std::make_shared<Uploads>();
-  rpc.add("map/upload", [uploads](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_service("map/upload", [uploads](const srf_engine::Json& params) {
     constexpr std::size_t kMost = std::size_t{1} << 30;  // 바이트, 모두 합쳐
     const auto data = srf_engine::base64::decode(params["data"].as_string());
     if (!data) throw std::runtime_error("map/upload: bad base64");
@@ -230,7 +230,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
     file.insert(file.end(), data->begin(), data->end()), upload.touched = now;
     return srf_engine::Json::object();
   });
-  rpc.add("map/upload_end", [&context, uploads](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_service("map/upload_end", [&context, uploads](const srf_engine::Json& params) {
     srf_engine::Json result = srf_engine::Json::object();
     try {
       Upload upload;
@@ -253,7 +253,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
   }, true);
 
   // 지도 합치기: 보는 로봇의 map_merge 액션이 한다. {maps: [{app, name}, …], mine: [있는 지도 이름], name, id} → 진행 {progress, stage}, 결과 {message}. id 는 취소에 쓴다: 앞의 것이 끝나기를 기다리는 동안에도 취소할 수 있게 화면이 짓는다
-  rpc.add_query("map/can_merge", [&context](const srf_engine::Json&, const WebRpc::Notify&) {
+  rpc.add_query_service("map/can_merge", [&context](const srf_engine::Json&) {
     srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = can_merge_maps(context, srf_engine::net::detail::publish_target());
     return result;
@@ -263,7 +263,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
     std::set<std::string> ids;
   };
   auto cancelled = std::make_shared<Cancelled>();
-  rpc.add_stop("map/merge_cancel", [cancelled](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_action_cancel("map/merge_cancel", [cancelled](const srf_engine::Json& params) {
     std::lock_guard<std::mutex> lock(cancelled->mutex);
     cancelled->ids.insert(params["id"].as_string());
     return srf_engine::Json::object();
@@ -291,7 +291,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
     }};
   }, true);
 
-  rpc.add("map/delete", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+  rpc.add_service("map/delete", [&context](const srf_engine::Json& params) {
     const auto response = context.services().call<srf_map::DeleteMapRequest,
                                                   srf_map::DeleteMapResponse>(
         "map_catalog/delete_map",
@@ -302,7 +302,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
     return result;
   });
 
-  rpc.add("map/unload", [&context](const srf_engine::Json&, const WebRpc::Notify&) {
+  rpc.add_service("map/unload", [&context](const srf_engine::Json&) {
     (void)context.services().call<srf_engine::msgs::Empty, srf_engine::msgs::Empty>("map_catalog/unload_map",
                                                             srf_engine::msgs::Empty{});
     return srf_engine::Json::object();
@@ -311,7 +311,7 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
 
 void add_slam_config(srf_viz::web::VizWebHost& host) {
   host.add_www(SRF_MAP_VIZ_WEB_WWW);
-  host.rpc().add_query("slam/config", [reader = std::make_shared<SlamConfigReader>(host.context())](const srf_engine::Json& params, const WebRpc::Notify&) {
+  host.rpc().add_query_service("slam/config", [reader = std::make_shared<SlamConfigReader>(host.context())](const srf_engine::Json& params) {
     return reader->read(params["app"].as_string(), params["fresh"].as_bool()).json();
   }, true);
 }

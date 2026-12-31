@@ -91,7 +91,7 @@ export class Faces {
     try {
       await live.ready();  // 구독이 먼저다: 답을 만든 뒤에 바뀐 것을 놓치지 않게
       if (old()) return;
-      const whole = await host.rpc('map/get_mesh', { topic: live.topic }, 600000, origin || undefined);  // 오래 걸리는 것은 받는 중일 때뿐이다: 답이 없으면 게이트웨이가 5 초에 알린다
+      const whole = await host.callService('map/get_mesh', { topic: live.topic }, { timeoutMs: 600000, app: origin || undefined });  // 오래 걸리는 것은 받는 중일 때뿐이다: 답이 없으면 게이트웨이가 5 초에 알린다
       if (old()) return;
       mesh.frame = whole.header.frame || mesh.frame;
       if (!mesh.applyWhole(whole)) this.getWhole(origin);

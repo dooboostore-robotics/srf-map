@@ -47,8 +47,8 @@ export class FloorMapChoice {
     };
     host.addSceneControl(this.panel);
     host.setViewAppExtra((origin) => this.noteOf(origin));
-    host.onTopic('map_list', ({ data }, origin) => { if (this.lists.take(String(data || ''), origin)) this.render(); }, { allOrigins: true });
-    host.onTopic('map_name', ({ data }, origin) => { this.loaded.set(origin || '', String(data || '')); this.apply(); }, { allOrigins: true });
+    host.subscribe('map_list', ({ data }, origin) => { if (this.lists.take(String(data || ''), origin)) this.render(); }, { allOrigins: true });
+    host.subscribe('map_name', ({ data }, origin) => { this.loaded.set(origin || '', String(data || '')); this.apply(); }, { allOrigins: true });
     window.setInterval(() => this.render(), EVERY);
     this.render();
   }

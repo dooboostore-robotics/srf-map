@@ -5,7 +5,7 @@ import type { MapHost } from './MapHost.ts';
 export async function fetchGrid(host: MapHost, { origin, name }: { origin: string; name: string }) {
   let bytes: Uint8Array | null = null, yaml = '', offset = 0;
   for (;;) {
-    const part = await host.rpc('map/image', { name, offset }, 15000, origin);
+    const part = await host.callService('map/image', { name, offset }, { timeoutMs: 15000, app: origin });
     if (!part.ok) throw new Error(part.message || tr('srf-map.map.not_there'));
     if (part.yaml) yaml = part.yaml;
     if (!bytes) bytes = new Uint8Array(part.total);

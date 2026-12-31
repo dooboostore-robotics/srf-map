@@ -6,4 +6,4 @@ export type SlamConfig = {
   nodes: { name: string; role: SrfViz.Said; plugins: { slot: string; name: string; description: string }[]; features: string[]; notes: string[]; inputs: Topic[]; outputs: Topic[] }[];
   save?: { node: string; faces: boolean; fill_3d: string; initial_3d: string; fill_2d: string; initial_2d: string };
 };
-export type SlamConfigHost = { rpc(method: 'slam/config', params: { app: string; fresh: boolean }): Promise<SlamConfig> } & SrfViz.Host;
+export type SlamConfigHost = { callService(name: 'slam/config', request: { app: string; fresh: boolean }): Promise<SlamConfig> } & SrfViz.Host;

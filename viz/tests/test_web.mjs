@@ -1,25 +1,18 @@
 // 웹 Map 패널 (artifacts/viz/web/srf_map.js) 을 진짜 Chrome 에서, host 만 흉내 내어: 로봇의 자리 (initialpose) 는 놓을 때까지 그대로일 때만 나가고, 지도 저장 · 삭제 · 합치기는 묻고 나서 누를 때의 로봇에게 한 번만 간다.
 //   node test_web.mjs <srf-viz 폴더> [srf_map.js]
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const viz = resolve(process.argv[2]), js = process.argv[3] ?? fileURLToPath(new URL('../../artifacts/viz/web/srf_map.js', import.meta.url));
-const { hasChrome, open } = await import(viz + '/tests/web/browser.mjs');
-if (!hasChrome()) { console.log('no Chrome: skipped'); process.exit(0); }
+const { playPage } = await import(viz + '/tests/web/play_page.mjs');
 
 // 브라우저 안에서 돈다. sent = 나간 것 [무엇, 받는 App]
 const PAGE = async () => {
-  const sent = [], topics = {}, tools2 = [], tools3 = [], body = document.createElement('div'), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const sent = [], topics = {}, tools2 = [], tools3 = [], body = document.createElement('div');
   let star = 'A';
   const answer = { 'map/can_merge': () => ({ ok: true }) };
-  const words = (what) => (typeof what === 'function' ? what(words) : String(what)), app = document.createElement('div');  // 글 파일이 없는 쪽: 글 대신 키가 보인다
-  app.id = 'app';
-  app.simpleApplication = { sim: () => ({ t: words, tr: words, say: (node, text, shown = 'textContent') => { node[shown] = words(text); return node; } }) };
-  document.body.append(app, body);
-  const told = () => { const all = new Set(); return { subscribe: (one) => { all.add(one); return { unsubscribe: () => all.delete(one) }; }, next: (value) => { for (const one of all) one(value); } }; };
+  document.body.append(body);
   const references = told();
   const hostOf = () => ({  // 플러그인마다 다른 것, 창은 하나
     window, references, targetChanges: told(), onTopic: (name, callback) => { (topics[name] ??= []).push(callback); }, addMapTool: (tool) => tools2.push(tool), add3dTool: (tool) => tools3.push(tool), addOverlay() {},
@@ -90,17 +83,9 @@ const PAGE = async () => {
   }
   return got;
 };
-const files = { '/t.html': '<!doctype html><body>', '/srf_map.js': js };
-const server = createServer(async (request, response) => {
-  const path = request.url.split('?')[0], html = path.endsWith('.html');
-  const text = html ? files[path] : await readFile(files[path] ?? viz + '/artifacts/web' + path).catch(() => null);
-  response.writeHead(text === null ? 404 : 200, { 'content-type': html ? 'text/html' : 'text/javascript' }).end(text);
-}).listen(0, '127.0.0.1');
-await new Promise((ok) => server.once('listening', ok));
-const page = await open('http://127.0.0.1:' + server.address().port + '/t.html');
+const page = await playPage({ '/srf_map.js': js });
 const got = await page.evaluate('(' + PAGE + ')()');
 await page.close();
-server.close();
 assert.deepEqual(got, {
   'no map is loaded': [],
   'press and release, once': ['initialpose A'],
@@ -121,4 +106,3 @@ assert.deepEqual(got, {
   'nothing is asked while the tab is not shown': [],
 });
 console.log('ok');
-process.exit(0);

@@ -8,6 +8,8 @@ export interface MapToMerge { app: string; name: string }
 export interface MapMerge extends HTMLElement {
   maps: SavedMaps;
   loaded: string;
+  /** the names that are taken on the App that gets the new map */
+  mine: string[];
   others: MapToMerge[];
   /** tell: how far it is. Gives what the node says about the new map */
   merge(others: MapToMerge[], as: string, tell: (text: Said) => void): Promise<string>;
@@ -22,6 +24,7 @@ export default (w: Window) => {
   class MapMergeImpl extends w.HTMLElement implements MapMerge {
     maps!: SavedMaps;
     loaded = '';
+    mine: string[] = [];
     others: MapToMerge[] = [];
     merge!: MapMerge['merge'];
     stop!: MapMerge['stop'];
@@ -65,10 +68,10 @@ export default (w: Window) => {
 
     @eventClickDelegateLight('.start')
     async onStart() {
-      const { maps, status, start } = this, as = this.name.value.trim(), chosen = this.others.filter((_other, i) => this.checks[i].checked);
+      const { status, start } = this, as = this.name.value.trim(), chosen = this.others.filter((_other, i) => this.checks[i].checked);
       if (!chosen.length) { say(status, t('srf-map.merge.choose_one')); return; }
       if (isBadName(as)) { say(status, t('srf-map.maps.the_name_is_empty_or')); return; }
-      if (maps.names(maps.here()).includes(as)) { say(status, t('srf-map.merge.name_taken', as)); return; }
+      if (this.mine.includes(as)) { say(status, t('srf-map.merge.name_taken', as)); return; }
       this.running = true;
       start.disabled = true;
       say(status, t('srf-map.merge.merging'));

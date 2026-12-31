@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). No version has been released yet.
+
+## [Unreleased]
+
+### Changed
+
+- The web plugins are classes, one file each, in a folder per plugin (`viz/web/front/{map,maps,markers,initial_pose,slam_config}/`), and `index.ts` exports `PluginDefinition`s (needs the srf-viz with them). Names of the elements start with `srf-map-`. For other libraries: `InitialPose.of(host)` (was `initialPoseButton`, `initialPoseArmed`, `disarmInitialPose`) and `SlamConfigReader` with `start()` and `stop()` (was `watchSlamConfig`).
+
+### Fixed
+
+- Web, Qt, terminal: saving a map under a name that is there asks before it is written over. Spaces around the name are taken off first, and a name with a `/` is refused (`map_catalog` reads `one/map` as `one`).
+- Web, Qt: saving and deleting a map are sent once. They were sent up to three times, also when the answer was only late: a map that was loaded in between could be saved under the first name, and a map that was deleted was reported as not deleted. Without an answer the panel now says "no answer".
+- Qt, terminal: when another App becomes the reference ★ while the question is open, nothing is saved or deleted there.
+- Web, terminal: merging maps goes to the App that was the reference ★ when it was opened, not to the one at the last press.
+- Web: the initial pose is switched off when SLAM ends (`slam_status` `idle`).

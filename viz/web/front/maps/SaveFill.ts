@@ -2,7 +2,7 @@
 import { elementDefine, onConnectedAfter, onConnectedBody, query } from '@dooboostore/simple-web-component';
 import { fillControl, FillChoice } from 'srf-viz/fill_choice';
 import { say, t, type Said } from 'srf-viz/i18n';
-import type { SlamConfig } from './slam_config.ts';
+import type { SlamConfig } from '../slam_config/SlamConfig.ts';
 
 export interface SaveFill extends HTMLElement {
   /** to the node of every target. Gives what went wrong */
@@ -82,7 +82,7 @@ export default (w: Window) => {
     }
 
     private control(label: Said, help: Said, parameter: string) {
-      const one = { error: '' as Said, ...fillControl(new DocumentFragment(), label, help, async (value) => {
+      const one = { error: '' as Said, ...fillControl(w.document.createDocumentFragment(), label, help, async (value) => {
         one.busy(true);
         const error = await this.set(parameter, value);
         one.busy(false);

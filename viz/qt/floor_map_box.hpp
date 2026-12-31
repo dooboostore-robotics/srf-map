@@ -11,7 +11,7 @@ class QLabel;
 
 namespace srf_map::viz {
 
-// The box at the bottom right of the 2D and 3D views that chooses the map on the floor (web <srf-floor-map>)
+// The box at the bottom right of the 2D and 3D views that chooses the map on the floor (web <srf-map-floor-map>)
 class FloorMapBox final : public QFrame {
   Q_OBJECT
 

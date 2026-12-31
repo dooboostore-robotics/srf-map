@@ -36,7 +36,7 @@ MapWebPlugin::MapWebPlugin(Map3dTopics topics)
 void MapWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_www(SRF_MAP_VIZ_WEB_WWW);
   host.add_topic({"map", srf_engine::net::Kind::Grid, srf_engine::QOS_LATCHED, true});  // 바닥 지도 고르개는 고르지 않은 App 의 지도도 보인다 (map_list · map_name 도)
-  host.add_topic({topics_.points, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // latch: 새로고침한 브라우저도 마지막 것을 받는다 (로봇이 서 있으면 다시 안 온다)  // 3D 지도 (3D 탭의 Live 3D · Loaded 3D — map_surface.ts)
+  host.add_topic({topics_.points, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // latch: 새로고침한 브라우저도 마지막 것을 받는다 (로봇이 서 있으면 다시 안 온다)  // 3D 지도 (3D 탭의 Live 3D · Loaded 3D — map/surface/)
   host.add_topic({srf_engine::MAP_SURFACE_LOADED_TOPIC_NAME, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // 재구성 노드가 없으면 불러온 3D 지도는 여기로만 온다
   host.add_topic({"map_list", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED, true});  // 불러온 지도에 면 · 스플랫이 있는지
   host.add_topic({"map_name", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED, true});
@@ -316,7 +316,7 @@ MapsWebPlugin::MapsWebPlugin() : VizWebPlugin({"maps", srf_viz::i18n::english("s
 void MapsWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   add_map_catalog(host);
   add_slam_config(host);
-  host.add_topic({"slam_status", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED});  // initial_pose.ts
+  host.add_topic({"slam_status", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED});  // initial_pose/InitialPose.ts
 }
 
 void register_web_plugins(srf_viz::web::VizWebPluginRegistry& registry, const std::vector<std::string>& ids, const Map3dTopics& topics) {

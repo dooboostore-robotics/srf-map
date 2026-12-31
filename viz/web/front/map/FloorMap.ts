@@ -1,6 +1,7 @@
-// <srf-floor-map>: at the bottom right of 2D and 3D, the one map that lies on the floor under all the robots. map.ts says what there is to choose
+// <srf-map-floor-map>: at the bottom right of 2D and 3D, the one map that lies on the floor under all the robots. FloorMapChoice.ts says what there is to choose
 import { elementDefine, eventChangeDelegateLight, onConnectedAfter, onConnectedBody, query } from '@dooboostore/simple-web-component';
 import { say, t, type Said } from 'srf-viz/i18n';
+import { elementOf } from 'srf-viz/util';
 
 export interface FloorMap extends HTMLElement {
   choose(value: string): void;
@@ -12,8 +13,9 @@ export interface FloorMap extends HTMLElement {
 type Option = { value: string; text: Said };
 
 export default (w: Window) => {
-  const tagName = 'srf-floor-map';
+  const tagName = 'srf-map-floor-map';
   if (w.customElements.get(tagName)) return tagName;
+  const element = elementOf(w.document);
 
   @elementDefine(tagName, { window: w })
   class FloorMapImpl extends w.HTMLElement implements FloorMap {
@@ -27,7 +29,7 @@ export default (w: Window) => {
     @onConnectedBody
     render() {
       return `
-        <style>srf-floor-map { display: contents; }</style>
+        <style>srf-map-floor-map { display: contents; }</style>
         <div><div class="view-map-title">${t('srf-map.map.floor_map_one_for_all')}</div><select></select><div class="view-map-note"></div></div>
       `;
     }
@@ -46,9 +48,9 @@ export default (w: Window) => {
     @onConnectedAfter
     drawList() {
       if (!this.list || !this.options) return;
-      const [first, groups, value] = this.options, option = ({ value, text }: Option) => say(new Option('', value), text);
+      const [first, groups, value] = this.options, option = ({ value, text }: Option) => Object.assign(element('option', '', text), { value });
       this.list.replaceChildren(option(first), ...groups.map(({ label, options }) => {
-        const group = say(w.document.createElement('optgroup'), label, 'label');
+        const group = say(element('optgroup'), label, 'label');
         group.append(...options.map(option));
         return group;
       }));

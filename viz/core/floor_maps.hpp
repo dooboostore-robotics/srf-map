@@ -15,7 +15,7 @@ struct FloorChoice {
   MapEntry map{};   // saved
 };
 
-// What there is to choose for the floor (web map.ts): of each App the map it has now and its saved ones. A map that several Apps have (the same origin and id) stands once, under "common"
+// What there is to choose for the floor (web map/FloorMapChoice.ts): of each App the map it has now and its saved ones. A map that several Apps have (the same origin and id) stands once, under "common"
 class FloorMaps {
  public:
   struct App {

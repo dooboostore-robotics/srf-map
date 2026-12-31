@@ -1,14 +1,17 @@
-// <srf-maps>: the saved maps of the App that is looked at: choose, load, unload, save, delete, and bring one in (copy, files, merge). maps.ts hands the state over
+// <srf-map-maps>: the saved maps of the App that is looked at: choose, load, unload, save, delete, and bring one in (copy, files, merge). MapsPlugin.ts hands the state over
 import { elementDefine, eventChangeDelegateLight, eventClickDelegateLight, onConnectedAfter, onConnectedBody, query } from '@dooboostore/simple-web-component';
 import { say, t, tr, type Said } from 'srf-viz/i18n';
-import { setLevel } from 'srf-viz/util';
+import { elementOf, setLevel } from 'srf-viz/util';
+import { isBadName } from './map_window.ts';
 
 /** what setLevel takes */
 type Level = [text: Said, level?: 'ok' | 'warn' | 'bad' | ''];
 
 export interface MapsPanel extends HTMLElement {
-  /** the button of initial_pose.ts */
+  /** the button of InitialPose.ts */
   pose: HTMLElement;
+  /** SaveFill.ts: how the holes are filled when saving */
+  fill: HTMLElement;
   toast: SrfViz.Host['toast'];
   load(name: string): void;
   unload(): void;
@@ -32,12 +35,14 @@ export interface MapsPanel extends HTMLElement {
 }
 
 export default (w: Window) => {
-  const tagName = 'srf-maps';
+  const tagName = 'srf-map-maps';
   if (w.customElements.get(tagName)) return tagName;
+  const element = elementOf(w.document);
 
   @elementDefine(tagName, { window: w })
   class MapsPanelImpl extends w.HTMLElement implements MapsPanel {
     pose!: HTMLElement;
+    fill!: HTMLElement;
     toast!: MapsPanel['toast'];
     load!: MapsPanel['load'];
     unload!: MapsPanel['unload'];
@@ -66,9 +71,9 @@ export default (w: Window) => {
     render() {
       return `
         <style>
-          srf-maps { display: contents; }
-          srf-maps .targets { font-size: 11px; white-space: pre; margin: 2px 0 6px; }
-          srf-maps .wide button { width: 100%; }
+          srf-map-maps { display: contents; }
+          srf-map-maps .targets { font-size: 11px; white-space: pre; margin: 2px 0 6px; }
+          srf-map-maps .wide button { width: 100%; }
         </style>
         <div class="field"><label>${t('srf-map.maps.loaded_map_3')}</label><div class="value loaded">-</div></div>
         <div class="field"><label>${t('srf-map.maps.map_2')}</label><div class="value map-status">-</div></div>
@@ -133,6 +138,7 @@ export default (w: Window) => {
       this.targets.hidden = !this.lines.length;
       this.targets.textContent = this.lines.join('\n');
       if (this.pose.parentNode !== this.poseRow) this.poseRow.append(this.pose);
+      if (this.fill.parentNode !== this) this.append(this.fill);
       this.drawButtons();
     }
 
@@ -150,7 +156,8 @@ export default (w: Window) => {
       if (!this.maps.some((map) => map.name === this.chosen)) this.chosen = '';
       if (!this.list) return;
       say(this.list, t('srf-map.maps.name_origin_id_origin_the'), 'title');
-      this.list.replaceChildren(say(new Option('', ''), t('srf-map.maps.select_a_map')), ...this.maps.map(({ name, text }) => new Option(text, name)));
+      const option = (text: Said, value: string) => Object.assign(element('option', '', text), { value });
+      this.list.replaceChildren(option(t('srf-map.maps.select_a_map'), ''), ...this.maps.map(({ name, text }) => option(text, name)));
       this.list.value = this.chosen;
     }
 
@@ -177,8 +184,10 @@ export default (w: Window) => {
 
     @eventClickDelegateLight('.save')
     onSave() {
-      const name = w.prompt(tr('srf-map.maps.name_of_the_map'), `map_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}`);
-      if (name) this.save(name.trim());
+      const name = w.prompt(tr('srf-map.maps.name_of_the_map'), `map_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}`)?.trim();
+      if (!name) return;
+      if (isBadName(name)) this.toast(t('srf-map.maps.the_name_is_empty_or'));
+      else if (!this.maps.some((map) => map.name === name) || w.confirm(tr('srf-map.maps.is_already_there_overwrite_it_2', name))) this.save(name);
     }
 
     @eventClickDelegateLight('.erase')

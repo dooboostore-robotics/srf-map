@@ -24,11 +24,9 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <ctime>
 #include <memory>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -59,6 +57,7 @@ namespace {
 using srf_engine::net::detail::PublishTargetScope;
 
 // 서비스 호출을 작업 스레드로 (원격 로봇이 늦게 답해도 화면이 안 멈춘다): 도는 동안 버튼을 막고 "처리 중", 끝나면 결과 글.
+// 저장 · 삭제는 한 번만 보낸다 (web MapCommands.ts 와 같다): 오류면 했는지 모르므로 "답이 없다" 고 적는다.
 // owner = 버튼 — 패널이 먼저 사라지면 결과는 버린다 (상태 글도 같은 패널에 있다).
 template <class Work>
 void call_in_background(QPushButton* button, QLabel* status, Work work) {
@@ -66,7 +65,7 @@ void call_in_background(QPushButton* button, QLabel* status, Work work) {
   srf_viz::qt::say(status, "srf-map.common.working");
   run_in_background(button, std::move(work), [button, status](std::optional<QString> text, const std::string& error) {
     button->setEnabled(true);
-    status->setText(text ? *text : QObject::tr("srf-map.common.failed").arg(QString::fromStdString(error)));
+    status->setText(text ? *text : QObject::tr("srf-map.common.no_answer") + QString(" (%1)").arg(QString::fromStdString(error)));
   });
 }
 
@@ -74,21 +73,6 @@ void call_in_background(QPushButton* button, QLabel* status, Work work) {
 void note_reference_only(VizHost& host, const char* what) {
   if (host.model().targets().size() < 2) return;
   host.window().statusBar()->showMessage(QObject::tr("srf-map.maps.only").arg(QObject::tr(what), QString::fromStdString(host.model().app_label(host.model().focus_robot()))), 4000);
-}
-
-// web sendPending 과 같다: 로봇 링크가 잠깐 끊겨도 저장 · 삭제가 사라지지 않게 1 초 간격으로 3 번까지 (result 가 참이면 멈춘다)
-template <class Call>
-auto with_retries(Call call) {
-  for (int tries = 1;; ++tries) {
-    try {
-      auto response = call();
-      if (response.result || tries == 3) return response;
-    } catch (const std::exception&) {
-      const auto* closing = srf_engine::net::detail::call_stop();
-      if (tries == 3 || (closing != nullptr && *closing)) throw;
-    }
-    std::this_thread::sleep_for(std::chrono::seconds(1));
-  }
 }
 }  // namespace
 
@@ -166,13 +150,24 @@ void MapsPlugin::initialize(VizHost& host) {
     const std::string name = QInputDialog::getText(panel, QObject::tr("srf-map.maps.save"), QObject::tr("srf-map.maps.name_of_the_map"), QLineEdit::Normal,
                                                    QString::fromStdString(default_map_name(std::time(nullptr)))).trimmed().toStdString();
     if (name.empty() || host_ == nullptr) return;
+    if (name.find_first_of("/\\") != std::string::npos) return void(srf_viz::qt::say(status_label_, "srf-map.maps.the_name_is_empty_or"));
+    const std::string here = host_->model().focus_robot();
+    std::string list;
+    {
+      std::lock_guard<std::mutex> lock(loaded_mutex_);
+      if (const auto found = lists_by_robot_.find(here); found != lists_by_robot_.end()) list = found->second;
+    }
+    const auto maps = map_entries(list);
+    if (std::any_of(maps.begin(), maps.end(), [&](const MapEntry& map) { return map.name == name; }) &&
+        QMessageBox::question(panel, QObject::tr("srf-map.maps.save"), QObject::tr("srf-map.maps.is_already_there_overwrite_it").arg(QString::fromStdString(name))) != QMessageBox::Yes) {
+      return;
+    }
+    if (host_ == nullptr || host_->model().focus_robot() != here) return;  // 묻는 사이 ★ 가 바뀌었다: 그 로봇의 지도는 묻지 않았다
     note_reference_only(*host_, srf_viz::i18n::tr_later("srf-map.maps.save"));
     call_in_background(save, status_label_, [node = &host_->model().node(), name] {
       srf_map::SaveMapRequest request;
       request.map_url = name;
-      const auto response = with_retries([&] {
-        return node->call_service<srf_map::SaveMapRequest, srf_map::SaveMapResponse>("map_catalog/save_map", request);
-      });
+      const auto response = node->call_service<srf_map::SaveMapRequest, srf_map::SaveMapResponse>("map_catalog/save_map", request);
       return response.result ? QObject::tr("srf-map.maps.saved").arg(QString::fromStdString(name + (response.message.empty() ? "" : " — " + response.message)))
                              : QObject::tr("srf-map.common.not_saved").arg(QString::fromStdString(name));
     });
@@ -200,15 +195,15 @@ void MapsPlugin::initialize(VizHost& host) {
       srf_viz::qt::say(status_label_, "srf-map.maps.choose_a_map_to_delete");
       return;
     }
+    const std::string here = host_->model().focus_robot();
     if (QMessageBox::question(panel, QObject::tr("srf-map.maps.delete_map"),
                               QObject::tr("srf-map.maps.delete_the_map").arg(name)) != QMessageBox::Yes) {
       return;
     }
+    if (host_ == nullptr || host_->model().focus_robot() != here) return;  // 묻는 사이 ★ 가 바뀌었다
     call_in_background(remove, status_label_, [node = &host_->model().node(), name] {
-      const auto response = with_retries([&] {
-        return node->call_service<srf_map::DeleteMapRequest, srf_map::DeleteMapResponse>(
-            "map_catalog/delete_map", srf_map::DeleteMapRequest{name.toStdString()});
-      });
+      const auto response = node->call_service<srf_map::DeleteMapRequest, srf_map::DeleteMapResponse>(
+          "map_catalog/delete_map", srf_map::DeleteMapRequest{name.toStdString()});
       return response.result ? QObject::tr("srf-map.common.deleted").arg(name) : QObject::tr("srf-map.common.not_deleted_2").arg(QString::fromStdString(response.message));
     });
   });
@@ -238,7 +233,7 @@ void MapsPlugin::initialize(VizHost& host) {
         lists_by_robot_[srf_engine::net::message_origin().name] = message.data;
       }, srf_engine::QOS_LATCHED);
 
-  // 저장할 때 채우기 (web 의 slam_config.ts saveFill 과 같다): 값의 주인은 노드, 시작 전이면 앱
+  // 저장할 때 채우기 (web 의 maps/SaveFill.ts 와 같다): 값의 주인은 노드, 시작 전이면 앱
   fill_ = new QWidget(panel);
   auto* fills = new QVBoxLayout(fill_);
   fills->setContentsMargins(0, 6, 0, 0);

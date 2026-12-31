@@ -24,7 +24,7 @@ namespace srf_map::viz {
 class MapSurfaceControls;
 class SurfaceTopics;
 
-// The 3D map in the 3D view (web map_surface.ts): the map being built and the loaded one, a switch above the views for each, as points, boxes, voxels, faces or splats. Of every App that is drawn, or of
+// The 3D map in the 3D view (web map/surface/): the map being built and the loaded one, a switch above the views for each, as points, boxes, voxels, faces or splats. Of every App that is drawn, or of
 // the one whose map lies on the floor
 class MapSurfacePlugin final : public QObject, public srf_viz::qt::VizPlugin {
   Q_OBJECT

@@ -17,7 +17,7 @@ namespace srf_map::viz {
 
 class FloorMapBox;
 
-// The map on the floor of the 2D and 3D views, one for all the Apps (web map.ts): a box to choose it, and the map each App uses under its name in the table of Apps
+// The map on the floor of the 2D and 3D views, one for all the Apps (web map/FloorMap.ts): a box to choose it, and the map each App uses under its name in the table of Apps
 class FloorMapPlugin final : public QObject, public srf_viz::qt::VizPlugin {
   Q_OBJECT
 

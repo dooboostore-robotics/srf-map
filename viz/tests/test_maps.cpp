@@ -96,6 +96,14 @@ SRF_TEST(map_page_lists_loads_saves_unloads_and_confirms_delete) {
   drive.press("s").press("ctrl+u").type("first").press("enter");  // 저장 이름
   CHECK(until(drive, [&] { return get(saved) == "first" && drive.shows("Saved: first"); }));
 
+  drive.press("s").press("ctrl+u").type("office ").press("enter");  // 있는 이름 (빈칸은 뗀다) → 묻는다
+  CHECK(until(drive, [&] { return drive.shows("\"office\" is already there. Overwrite it?"); }));
+  drive.press("n");
+  std::this_thread::sleep_for(50ms);
+  CHECK(get(saved) == "first");
+  drive.press("s").press("ctrl+u").type("office ").press("enter").press("y");
+  CHECK(until(drive, [&] { return get(saved) == "office"; }));
+
   drive.press("1").press("enter");
   drive.press("enter");  // office → 불러오기
   CHECK(until(drive, [&] { return get(loaded) == "office" && drive.shows("loading office"); }));

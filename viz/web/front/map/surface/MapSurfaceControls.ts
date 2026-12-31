@@ -1,4 +1,4 @@
-// <srf-map-surface-controls>: the row of the 3D map in the 3D view: how it is drawn, filling the holes, what its nodes say, and its topics. map_surface.ts makes the parts
+// <srf-map-surface-controls>: the row of the 3D map in the 3D view: how it is drawn, filling the holes, what its nodes say, and its topics. MapSurface.ts makes the parts
 import { elementDefine, onConnectedAfter, onConnectedBody, query, queryAll } from '@dooboostore/simple-web-component';
 import { say, t, type Said } from 'srf-viz/i18n';
 

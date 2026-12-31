@@ -474,7 +474,7 @@ void MarkersPlugin::stop_pick(const QString& status) {
   host_->map_view().update();
 }
 
-// web markers.ts onClick: 마커 = 바로 보냄, 다각형 = 점을 모음 ('만들기 / 고치기' 로 끝), 상자 = 두 모서리, 구 = 중심 → 반지름
+// web markers/MarkersPlugin.ts: 마커 = 바로 보냄, 다각형 = 점을 모음 ('만들기 / 고치기' 로 끝), 상자 = 두 모서리, 구 = 중심 → 반지름
 void MarkersPlugin::on_pick(QPointF point) {
   const auto xy = [](double x, double y) { return QString("%1,%2").arg(x, 0, 'f', 3).arg(y, 0, 'f', 3); };
   const QString shape = shape_->currentData().toString();

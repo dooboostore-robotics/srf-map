@@ -1,12 +1,9 @@
-// <srf-map-markers>: puts markers and zones on the map, changes, deletes and saves them, and lists them. markers.ts hands them over and draws them
+// <srf-map-markers>: puts markers and zones on the map, changes, deletes and saves them, and lists them. MarkersPlugin.ts hands them over
 import { elementDefine, eventChangeDelegateLight, eventClickDelegateLight, eventInputDelegateLight, onConnectedAfter, onConnectedBody, query, queryAll, replaceChildren } from '@dooboostore/simple-web-component';
 import { say, t, tr, type Said } from 'srf-viz/i18n';
-import { element, parseFields, setLevel } from 'srf-viz/util';
+import { elementOf, parseFields, setLevel } from 'srf-viz/util';
+import { colorOf, yawOf, type Found, type Marker, type Point, type Zone } from './marker.ts';
 
-export type Marker = SrfViz.Messages[19]['markers'][number];
-export type Zone = SrfViz.Messages[19]['zones'][number];
-export type Found = { markers: Marker[]; zones: Zone[] };
-export type Point = { x: number; y: number };
 export type Done = { ok: boolean; error?: Error };
 type Item = Marker | Zone;
 /** what setLevel takes */
@@ -30,24 +27,6 @@ export interface MarkersPanel extends HTMLElement {
   show(found: Found): void;
 }
 
-const COLORS: Record<string, number[]> = {
-  keepout: [255, 82, 72],
-  speed: [255, 176, 46],
-  info: [92, 156, 255],
-  cell: [120, 170, 255],    // 셀 (costmap 이 테두리를 벽으로)
-  gate: [255, 209, 102],    // 게이트 (셀 사이 문)
-  bin: [92, 200, 120],
-  dynamic: [255, 122, 182], // 노드가 검출해 올린 휘발성 마커
-};
-// 색: properties.color ("#rrggbb" 또는 "r,g,b") → kind 기본색 → 보라
-export const colorOf = (item: Item, alpha: number) => {
-  const own = String(item?.properties?.color || '');
-  const hex = /^#([0-9a-f]{6})$/i.exec(own);
-  const rgb = hex ? [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16)) : own.split(',').map(Number);
-  const [r, g, b] = rgb.length === 3 && rgb.every((v) => v >= 0 && v <= 255) ? rgb : COLORS[item?.kind] || [176, 132, 255];
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-};
-export const yawOf = (q: Marker['pose']['orientation']) => Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
 const quatOfYaw = (yaw: number) => ({ x: 0, y: 0, z: Math.sin(yaw / 2), w: Math.cos(yaw / 2) });
 const propertiesText = (properties: Record<string, string>) => Object.entries(properties || {}).map(([k, v]) => `${k}=${v}`).join('; ');
 const TOOLS = [
@@ -67,6 +46,7 @@ const HINTS = {
 export default (w: Window) => {
   const tagName = 'srf-map-markers';
   if (w.customElements.get(tagName)) return tagName;
+  const element = elementOf(w.document);
 
   @elementDefine(tagName, { window: w })
   class MarkersPanelImpl extends w.HTMLElement implements MarkersPanel {
@@ -115,7 +95,7 @@ export default (w: Window) => {
     @onConnectedAfter
     draw() {
       if (!this.tools) return;
-      if (!this.tools.options.length) this.tools.append(...TOOLS.map(([value, label]) => say(new Option('', value), label)));
+      if (!this.tools.options.length) this.tools.append(...TOOLS.map(([value, label]) => Object.assign(element('option', '', label), { value })));
       this.tools.value = this.tool;
       for (const input of this.inputs) {
         const of = input.dataset.of as keyof typeof HINTS;

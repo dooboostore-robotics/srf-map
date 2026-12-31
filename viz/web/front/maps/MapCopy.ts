@@ -1,6 +1,7 @@
 // <srf-map-copy>: a window that copies a map of another App to this one. The one there stays as it is
 import { elementDefine, eventChangeDelegateLight, eventClickDelegateLight, eventDelegateLight, eventInputDelegateLight, onConnectedAfter, onConnectedBody, query, queryAll } from '@dooboostore/simple-web-component';
 import { say, t, tr } from 'srf-viz/i18n';
+import { elementOf } from 'srf-viz/util';
 import { isBadName, windowFrame, type SavedMaps } from './map_window.ts';
 
 export interface MapCopy extends HTMLElement {
@@ -12,6 +13,7 @@ export interface MapCopy extends HTMLElement {
 export default (w: Window) => {
   const tagName = 'srf-map-copy';
   if (w.customElements.get(tagName)) return tagName;
+  const element = elementOf(w.document), option = (text: string, value: string) => Object.assign(element('option', '', text), { value });
 
   @elementDefine(tagName, { window: w })
   class MapCopyImpl extends w.HTMLElement implements MapCopy {
@@ -41,14 +43,14 @@ export default (w: Window) => {
 
     @onConnectedAfter
     start() {
-      this.app.replaceChildren(...this.others.map((app) => new Option(this.maps.label(app), app)));
+      this.app.replaceChildren(...this.others.map((app) => option(this.maps.label(app), app)));
       this.fill();
     }
 
     @eventChangeDelegateLight('.app')
     fill() {
       const from = this.app.value;
-      this.map.replaceChildren(...this.maps.names(from).map((name) => new Option(name + this.maps.idText(from, name), name)));
+      this.map.replaceChildren(...this.maps.names(from).map((name) => option(name + this.maps.idText(from, name), name)));
       say(this.status, this.map.options.length ? '' : t('srf-map.maps.that_robot_has_no_maps'));
       this.suggest();
     }

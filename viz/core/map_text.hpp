@@ -1,6 +1,6 @@
 #pragma once
 
-// Map 패널의 화면과 상관없는 글 규칙 (web maps.ts 와 같다). 시험: tests/test_viz_parsers.cpp
+// Map 패널의 화면과 상관없는 글 규칙 (web maps/ 와 같다). 시험: tests/test_viz_parsers.cpp
 #include <ctime>
 #include <string>
 #include <vector>

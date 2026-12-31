@@ -16,7 +16,7 @@ const NO_WEBGL2 = t('srf-map.map_surface.this_browser_has_no_webgl_2');
 const SPLATS_FILL_HELP = t('srf-map.common.changes_fill_holes_of_the_2');
 const FILL_HELP = t('srf-map.common.changes_fill_holes_of_the');
 const LOADED_FILL_HELP = t('srf-map.common.closes_the_holes_left_in');
-type Picker = HTMLElementTagNameMap['srf-topic-picker'];
+type Picker = HTMLElementTagNameMap['srf-viz-topic-picker'];
 type ParameterReply = { results?: SrfViz.ParameterResult[] };
 type Diagnostics = SrfViz.Messages[10];
 /** 토픽 이름: 점 · 면 · 스플랫 노드 (C++ 의 Map3dTopics) */
@@ -281,7 +281,7 @@ export function init(viewerHost: SurfaceHost, options: SurfaceOptions = {}) {
   host = viewerHost;
   controls = document.createElement(defineMapSurfaceControls(window)) as MapSurfaceControls;
   look = pointStyle(controls.look = new DocumentFragment(), 'surface', ['Points', 'Boxes', 'Voxels', 'Mesh', 'Splats']);
-  const pick = (choice: Parameters<Picker['start']>[1]) => { const picker = document.createElement('srf-topic-picker'); picker.start(host, choice); controls.topics.push(picker); return picker; };
+  const pick = (choice: Parameters<Picker['start']>[1]) => { const picker = document.createElement('srf-viz-topic-picker'); picker.start(host, choice); controls.topics.push(picker); return picker; };
   points = pick({ label: t('srf-map.common.points'), type: 'sensor_msgs/PointCloud2', kind: 21, topic: options.points || 'map_surface', key: 'map.points', qos: 'latched', onMessage() {} });
   const mesh = (part: 0 | 1, label: SrfViz.Said, topic: string, key: string, qos: string) => pick({ label, type: 'srf_msgs/Mesh', kind: 24, topic, key, qos, allOrigins: true, listening: false, watch: true,
     onMessage: (message, origin) => takeMesh(part, message, origin), onChange: () => { forget(part); if (part === 0) restartFill(); } });

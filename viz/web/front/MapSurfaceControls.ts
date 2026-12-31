@@ -7,7 +7,7 @@ export interface MapSurfaceControls extends HTMLElement {
   look: ParentNode;
   /** the lines of fillControl: the map being built, the loaded map, the splats */
   fills: HTMLElement[];
-  /** a srf-topic-picker for each topic */
+  /** a srf-viz-topic-picker for each topic */
   topics: HTMLElement[];
   /** is the 3D view open? */
   readonly shown: boolean;

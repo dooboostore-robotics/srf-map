@@ -76,10 +76,11 @@ void note_reference_only(VizHost& host, const char* what) {
 }
 }  // namespace
 
-MapsPlugin::MapsPlugin() : VizPlugin({"maps", srf_viz::i18n::english("srf-map.common.map"), "1.0", {"map_list"}}) {}
+MapsPlugin::MapsPlugin() : VizPlugin({"maps", "srf-map.common.map", "1.0", {"map_list"}}) {}
 MapsPlugin::~MapsPlugin() { shutdown(); }
 
 void MapsPlugin::initialize(VizHost& host) {
+  host.add_lang(SRF_MAP_LANG);
   if (active_) {
     return;
   }

@@ -52,10 +52,11 @@ struct FloorMapPlugin::State {
   std::map<std::string, std::string> lists, loaded;  // App → its map_list · map_name
 };
 
-FloorMapPlugin::FloorMapPlugin() : VizPlugin({"map", srf_viz::i18n::english("srf-map.common.map"), "1.0", {"map"}}), choice_(stored_choice()) {}
+FloorMapPlugin::FloorMapPlugin() : VizPlugin({"map", "srf-map.common.map", "1.0", {"map"}}), choice_(stored_choice()) {}
 FloorMapPlugin::~FloorMapPlugin() { shutdown(); }
 
 void FloorMapPlugin::initialize(VizHost& host) {
+  host.add_lang(SRF_MAP_LANG);
   if (host_ != nullptr) return;
   host_ = &host;
   state_ = std::make_shared<State>();

@@ -51,7 +51,7 @@ add_library(srf_map STATIC
   src/nodes/map_catalog_node.cpp
 )
 add_library(srf_map::srf_map ALIAS srf_map)
-srf_engine_translations(srf_map)  # artifacts/lang
+srf_engine_translations(srf_map)  # configs/lang
 target_include_directories(srf_map PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)

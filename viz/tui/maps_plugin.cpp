@@ -13,6 +13,7 @@ MapsTuiPlugin::MapsTuiPlugin(std::string menu_key) : menu_key_(std::move(menu_ke
 MapsTuiPlugin::~MapsTuiPlugin() = default;
 
 void MapsTuiPlugin::install(srf_viz::tui::App& app) {
+  app.add_lang(SRF_MAP_LANG);
   model_ = std::make_unique<MapCatalogModel>(app.topics(), app.services());
   MapCatalogModel& model = *model_;
   app.navigator().route("maps", [&app, &model](const srf_viz::core::Params&) { return std::make_unique<MapsPage>(app, model); });

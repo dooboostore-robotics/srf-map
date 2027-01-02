@@ -232,10 +232,11 @@ struct MarkersPlugin::State {
   msgs::MapMarkers shown;  // those of the reference, in the list
 };
 
-MarkersPlugin::MarkersPlugin() : VizPlugin({"markers", srf_viz::i18n::english("srf-map.common.map_markers_zones"), "1.0", {"map_markers"}}) {}
+MarkersPlugin::MarkersPlugin() : VizPlugin({"markers", "srf-map.common.map_markers_zones", "1.0", {"map_markers"}}) {}
 MarkersPlugin::~MarkersPlugin() { shutdown(); }
 
 void MarkersPlugin::initialize(VizHost& host) {
+  host.add_lang(SRF_MAP_LANG);
   if (dock_ != nullptr) return;
   host_ = &host;
   state_ = std::make_shared<State>();

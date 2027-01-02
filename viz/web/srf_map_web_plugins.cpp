@@ -36,6 +36,7 @@ MapWebPlugin::MapWebPlugin(Map3dTopics topics)
 
 void MapWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_www(SRF_MAP_VIZ_WEB_WWW);
+  host.add_lang(SRF_MAP_LANG);
   host.add_topic({"map", srf_engine::net::Kind::Grid, srf_engine::QOS_LATCHED, true});  // 바닥 지도 고르개는 고르지 않은 App 의 지도도 보인다 (map_list · map_name 도)
   host.add_topic({topics_.points, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // latch: 새로고침한 브라우저도 마지막 것을 받는다 (로봇이 서 있으면 다시 안 온다)  // 3D 지도 (3D 탭의 Live 3D · Loaded 3D — map/surface/)
   host.add_topic({srf_engine::MAP_SURFACE_LOADED_TOPIC_NAME, srf_engine::net::Kind::PointCloud, srf_engine::QOS_LATCHED});  // 재구성 노드가 없으면 불러온 3D 지도는 여기로만 온다
@@ -50,10 +51,11 @@ void MapWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   });
 }
 
-MarkersWebPlugin::MarkersWebPlugin() : VizWebPlugin({"markers", srf_viz::i18n::english("srf-map.common.map_markers_zones"), "/srf_map.js"}) {}
+MarkersWebPlugin::MarkersWebPlugin() : VizWebPlugin({"markers", "srf-map.common.map_markers_zones", "/srf_map.js"}) {}
 
 void MarkersWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_www(SRF_MAP_VIZ_WEB_WWW);
+  host.add_lang(SRF_MAP_LANG);
   host.add_topic({"map_markers", srf_engine::net::Kind::MapMarkers, srf_engine::QOS_LATCHED});
   srf_engine::Context& context = host.context();
   // 지도 마커·구역 (map_marker 노드). JSON 모양은 map_markers 토픽과 같다.
@@ -311,12 +313,13 @@ void add_map_catalog(srf_viz::web::VizWebHost& host) {
 
 void add_slam_config(srf_viz::web::VizWebHost& host) {
   host.add_www(SRF_MAP_VIZ_WEB_WWW);
+  host.add_lang(SRF_MAP_LANG);
   host.rpc().add_query_service("slam/config", [reader = std::make_shared<SlamConfigReader>(host.context())](const srf_engine::Json& params) {
     return reader->read(params["app"].as_string(), params["fresh"].as_bool()).json();
   }, true);
 }
 
-MapsWebPlugin::MapsWebPlugin() : VizWebPlugin({"maps", srf_viz::i18n::english("srf-map.common.map"), "/srf_map.js"}) {}
+MapsWebPlugin::MapsWebPlugin() : VizWebPlugin({"maps", "srf-map.common.map", "/srf_map.js"}) {}
 
 void MapsWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   add_map_catalog(host);

@@ -40,10 +40,11 @@ std::string receiving(VizModel& model, const std::string& topic, const std::stri
 
 }  // namespace
 
-MapSurfacePlugin::MapSurfacePlugin(Map3dTopics topics) : VizPlugin({"map_surface", srf_viz::i18n::english("srf-map.common.3d_map"), "1.0", {"map_surface"}}), topics_(std::move(topics)) {}
+MapSurfacePlugin::MapSurfacePlugin(Map3dTopics topics) : VizPlugin({"map_surface", "srf-map.common.3d_map", "1.0", {"map_surface"}}), topics_(std::move(topics)) {}
 MapSurfacePlugin::~MapSurfacePlugin() { shutdown(); }
 
 void MapSurfacePlugin::initialize(VizHost& host) {
+  host.add_lang(SRF_MAP_LANG);
   if (host_ != nullptr) return;
   host_ = &host;
   surfaces_ = std::make_shared<AppSurfaces>();

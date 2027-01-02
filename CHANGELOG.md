@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The texts of the viewer plugins are in `configs/lang/` (were in `artifacts/lang/`). A plugin gives the folder to the viewer (`add_lang` of srf-viz), so they are read at start and not built in.
 - **Breaking** for a program that reads the texts: the answers of the map services and the errors of reading a map are in English (were Korean), as the log is. They are keys in `artifacts/lang/` now, and the viewers show them in the language of the reader (needs the srf-engine with `i18n::received`).
 - Terminal: `MapCatalogModel` and `MarkerCatalog` take the services of the viewer (needs the srf-viz with `core/services/`).
 - Web: a merge is a goal of an action, and its progress comes with it (needs the srf-viz with `add_action`). What the robot is sent is the same.
